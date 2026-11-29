@@ -24,5 +24,14 @@ int pauseMenu(int mode);
 bool saveGame(int mode, uint64_t score, uint8_t board[SIZE][SIZE]);
 bool loadGame(int mode, uint64_t* score, uint8_t board[SIZE][SIZE]);
 
+void loadSystemData(void);
+void showSettingsMenu(void);
+void showHighRecords(void);
+void updateHighRecords(int mode, uint64_t score, const uint8_t board[SIZE][SIZE]);
+
+int getCellWidth(void);
+int getCellHeight(void);
+void getTileColors(uint8_t value, uint8_t* foreground, uint8_t* background);
+
 void waitAfterMove(void);
 void signal_callback_handler(int signum);
