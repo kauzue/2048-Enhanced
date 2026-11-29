@@ -7,7 +7,6 @@
 #include "system.h"
 
 static uint8_t board[SIZE][SIZE];
-static uint8_t scheme = 0;
 static uint64_t score = 0;
 static int currentMode = SINGLE_MODE_2048;
 
@@ -51,56 +50,9 @@ static uint64_t getTileValue(uint8_t exponent)
     return (uint64_t)1 << exponent;
 }
 
-static void getColors(
-    uint8_t value,
-    uint8_t* foreground,
-    uint8_t* background
-)
+static void getColors(uint8_t value, uint8_t* foreground, uint8_t* background)
 {
-    uint8_t original[] = {
-        8, 255, 1, 255, 2, 255, 3, 0,
-        4, 255, 5, 255, 6, 255, 7, 0,
-        9, 0, 10, 0, 11, 0, 12, 0,
-        13, 0, 14, 0, 255, 0, 255, 0
-    };
-
-    uint8_t blackwhite[] = {
-        232, 255, 234, 255, 236, 255, 238, 255,
-        240, 255, 242, 255, 244, 255, 246, 0,
-        248, 0, 249, 0, 250, 0, 251, 0,
-        252, 0, 253, 0, 254, 0, 255, 0
-    };
-
-    uint8_t bluered[] = {
-        235, 255, 63, 255, 57, 255, 93, 255,
-        129, 255, 165, 255, 201, 255, 200, 255,
-        199, 255, 198, 255, 197, 255, 196, 255,
-        196, 255, 196, 255, 196, 255, 196, 255
-    };
-
-    uint8_t whiteblack[] = {
-        255, 0, 254, 0, 253, 0, 252, 0,
-        251, 0, 250, 0, 249, 0, 248, 0,
-        246, 0, 244, 255, 242, 255, 240, 255,
-        238, 255, 236, 255, 234, 255, 232, 255
-    };
-
-    uint8_t* schemes[] = {
-        original,
-        blackwhite,
-        bluered,
-        whiteblack
-    };
-
-    if (scheme > 3) {
-        scheme = 0;
-    }
-
-    *foreground =
-        *(schemes[scheme] + (1 + value * 2) % sizeof(original));
-
-    *background =
-        *(schemes[scheme] + (0 + value * 2) % sizeof(original));
+    getTileColors(value, foreground, background);
 }
 
 static uint8_t getDigitCount(uint64_t number)
@@ -118,6 +70,23 @@ static uint8_t getDigitCount(uint64_t number)
 static void drawBoard(void)
 {
     uint8_t x, y, fg, bg;
+    int line;
+    int cellWidth = getCellWidth();
+    int cellHeight = getCellHeight();
+    int middleLine = cellHeight / 2;
+    int digits;
+
+    for (x = 0; x < SIZE; x++) {
+        for (y = 0; y < SIZE; y++) {
+            if (board[x][y] != 0) {
+                digits = getDigitCount(getTileValue(board[x][y]));
+
+                if (digits > cellWidth) {
+                    cellWidth = digits;
+                }
+            }
+        }
+    }
 
     printf("\033[H");
 
@@ -128,76 +97,48 @@ static void drawBoard(void)
     );
 
     for (y = 0; y < SIZE; y++) {
-        for (x = 0; x < SIZE; x++) {
-            getColors(board[x][y], &fg, &bg);
-
-            printf(
-                "\033[38;5;%u;48;5;%um",
-                (unsigned int)fg,
-                (unsigned int)bg
-            );
-
-            printf("       ");
-            printf("\033[m");
-        }
-
-        printf("\n");
-
-        for (x = 0; x < SIZE; x++) {
-            getColors(board[x][y], &fg, &bg);
-
-            printf(
-                "\033[38;5;%u;48;5;%um",
-                (unsigned int)fg,
-                (unsigned int)bg
-            );
-
-            if (board[x][y] != 0) {
-                uint64_t number = getTileValue(board[x][y]);
-                uint8_t digits = getDigitCount(number);
-                int padding = 7 - digits;
-                int left = 0;
-                int right = 0;
-
-                if (padding > 0) {
-                    left = padding - padding / 2;
-                    right = padding / 2;
-                }
+        for (line = 0; line < cellHeight; line++) {
+            for (x = 0; x < SIZE; x++) {
+                getColors(board[x][y], &fg, &bg);
 
                 printf(
-                    "%*s%llu%*s",
-                    left,
-                    "",
-                    (unsigned long long)number,
-                    right,
-                    ""
+                    "\033[38;5;%u;48;5;%um",
+                    (unsigned int)fg,
+                    (unsigned int)bg
                 );
+
+                if (line != middleLine) {
+                    printf("%*s", cellWidth, "");
+                }
+                else if (board[x][y] != 0) {
+                    uint64_t number = getTileValue(board[x][y]);
+                    int padding = cellWidth - getDigitCount(number);
+                    int left = padding > 0 ? padding / 2 : 0;
+                    int right = padding > 0 ? padding - left : 0;
+
+                    printf(
+                        "%*s%llu%*s",
+                        left,
+                        "",
+                        (unsigned long long)number,
+                        right,
+                        ""
+                    );
+                }
+                else {
+                    int left = cellWidth / 2;
+                    int right = cellWidth - left - 1;
+
+                    printf("%*s", left, "");
+                    printWideText(L"\u00B7");
+                    printf("%*s", right, "");
+                }
+
+                printf("\033[m");
             }
-            else {
-                printf("   ");
-                printWideText(L"\u00B7");
-                printf("   ");
-            }
 
-            printf("\033[m");
+            printf("\n");
         }
-
-        printf("\n");
-
-        for (x = 0; x < SIZE; x++) {
-            getColors(board[x][y], &fg, &bg);
-
-            printf(
-                "\033[38;5;%u;48;5;%um",
-                (unsigned int)fg,
-                (unsigned int)bg
-            );
-
-            printf("       ");
-            printf("\033[m");
-        }
-
-        printf("\n");
     }
 
     printf("\n        ");
@@ -209,11 +150,7 @@ static void drawBoard(void)
     fflush(stdout);
 }
 
-static uint8_t findTarget(
-    uint8_t array[SIZE],
-    uint8_t x,
-    uint8_t stop
-)
+static uint8_t findTarget(uint8_t array[SIZE], uint8_t x, uint8_t stop)
 {
     int t;
 
@@ -562,6 +499,8 @@ static void runSingleGame(void)
             }
 
             if (action == PAUSE_RESTART) {
+                updateHighRecords(currentMode, score, board);
+
                 score = 0;
                 initBoard();
 
@@ -617,6 +556,8 @@ static void runSingleGame(void)
         }
 
         if (success) {
+            updateHighRecords(currentMode, score, board);
+
             drawBoard();
 
             waitAfterMove();
@@ -628,6 +569,8 @@ static void runSingleGame(void)
 
             addRandom();
 
+            updateHighRecords(currentMode, score, board);
+
             drawBoard();
 
             if (gameEnded()) {
@@ -635,6 +578,8 @@ static void runSingleGame(void)
             }
         }
     }
+
+    updateHighRecords(currentMode, score, board);
 
     if (!backToMenu) {
         showGameResult(won);
@@ -656,6 +601,7 @@ void startSingleGame(int mode)
     score = 0;
 
     initBoard();
+    updateHighRecords(currentMode, score, board);
 
     runSingleGame();
 }
@@ -686,6 +632,8 @@ bool loadSingleGame(int mode)
             board[x][y] = loadedBoard[x][y];
         }
     }
+
+    updateHighRecords(currentMode, score, board);
 
     runSingleGame();
 

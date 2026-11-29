@@ -442,7 +442,7 @@ void serverRun(void)
 
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_ANY);
-    address.sin_port = htons(0);
+    address.sin_port = htons(1252);
 
     result = bind(
         listenSocket,

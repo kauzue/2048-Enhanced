@@ -84,40 +84,24 @@ static void printLoadMenu(void)
             switch (key) {
             case UP:
                 if (selected > 0) {
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(" ");
 
                     selected--;
 
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(">");
                 }
                 break;
 
             case DOWN:
                 if (selected < 3) {
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(" ");
 
                     selected++;
 
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(">");
                 }
                 break;
@@ -200,40 +184,24 @@ static void printSingleMenu(void)
             switch (key) {
             case UP:
                 if (selected > 0) {
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(" ");
 
                     selected--;
 
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(">");
                 }
                 break;
 
             case DOWN:
                 if (selected < 5) {
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(" ");
 
                     selected++;
 
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(">");
                 }
                 break;
@@ -260,9 +228,7 @@ static void printSingleMenu(void)
             break;
 
         case 4:
-            showMessage(
-                L"최고 기록 기능은 아직 준비 중입니다."
-            );
+            showHighRecords();
             break;
 
         case 5:
@@ -285,6 +251,8 @@ void init(void)
             mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING
         );
     }
+
+    loadSystemData();
 
     signal(SIGINT, signal_callback_handler);
 }
@@ -349,40 +317,24 @@ void printMainMenu(void)
             switch (key) {
             case UP:
                 if (selected > 0) {
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(" ");
 
                     selected--;
 
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(">");
                 }
                 break;
 
             case DOWN:
                 if (selected < 3) {
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(" ");
 
                     selected++;
 
-                    MoveCursor(
-                        x - 2,
-                        y + 2 + selected * 2
-                    );
-
+                    MoveCursor(x - 2, y + 2 + selected * 2);
                     printf(">");
                 }
                 break;
@@ -401,9 +353,7 @@ void printMainMenu(void)
             break;
 
         case 2:
-            showMessage(
-                L"설정 메뉴는 아직 준비 중입니다."
-            );
+            showSettingsMenu();
             break;
 
         case 3:

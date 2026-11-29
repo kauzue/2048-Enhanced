@@ -1,4 +1,5 @@
-﻿#include <stdio.h>
+﻿
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -85,13 +86,7 @@ int ConnectServer(void)
     errorCode = WSAStartup(MAKEWORD(2, 2), &data);
 
     if (errorCode != 0) {
-        snprintf(
-            connectError,
-            sizeof(connectError),
-            "Winsock 초기화에 실패했습니다. 오류 코드: %d",
-            errorCode
-        );
-
+        snprintf(connectError, sizeof(connectError), "Winsock 초기화에 실패했습니다. 오류 코드: %d", errorCode);
         return 0;
     }
 
@@ -100,13 +95,7 @@ int ConnectServer(void)
     serverSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 
     if (serverSocket == INVALID_SOCKET) {
-        snprintf(
-            connectError,
-            sizeof(connectError),
-            "소켓 생성에 실패했습니다. 오류 코드: %d",
-            WSAGetLastError()
-        );
-
+        snprintf(connectError, sizeof(connectError), "소켓 생성에 실패했습니다. 오류 코드: %d", WSAGetLastError());
         DisconnectServer();
         return 0;
     }
@@ -116,52 +105,25 @@ int ConnectServer(void)
     address.sin_family = AF_INET;
     address.sin_port = htons(SERVER_PORT);
 
-    addressResult = InetPtonA(
-        AF_INET,
-        SERVER_IP,
-        &address.sin_addr
-    );
+    addressResult = InetPtonA(AF_INET, SERVER_IP, &address.sin_addr);
 
     if (addressResult != 1) {
         if (addressResult == 0) {
-            snprintf(
-                connectError,
-                sizeof(connectError),
-                "잘못된 서버 IP 주소입니다: %s",
-                SERVER_IP
-            );
+            snprintf(connectError, sizeof(connectError), "잘못된 서버 IP 주소입니다: %s", SERVER_IP);
         }
         else {
-            snprintf(
-                connectError,
-                sizeof(connectError),
-                "IP 주소 변환에 실패했습니다. 오류 코드: %d",
-                WSAGetLastError()
-            );
+            snprintf(connectError, sizeof(connectError), "IP 주소 변환에 실패했습니다. 오류 코드: %d", WSAGetLastError());
         }
 
         DisconnectServer();
         return 0;
     }
 
-    result = connect(
-        serverSocket,
-        (struct sockaddr*)&address,
-        sizeof(address)
-    );
+    result = connect(serverSocket, (struct sockaddr*)&address, sizeof(address));
 
     if (result == SOCKET_ERROR) {
         errorCode = WSAGetLastError();
-
-        snprintf(
-            connectError,
-            sizeof(connectError),
-            "서버에 연결할 수 없습니다. IP: %s, PORT: %d, 오류 코드: %d",
-            SERVER_IP,
-            SERVER_PORT,
-            errorCode
-        );
-
+        snprintf(connectError, sizeof(connectError), "서버에 연결할 수 없습니다. IP: %s, PORT: %d, 오류 코드: %d", SERVER_IP, SERVER_PORT, errorCode);
         DisconnectServer();
         return 0;
     }
@@ -177,7 +139,6 @@ void DisconnectServer(void)
     if (serverSocket != INVALID_SOCKET) {
         shutdown(serverSocket, SD_BOTH);
         closesocket(serverSocket);
-
         serverSocket = INVALID_SOCKET;
     }
 
@@ -208,8 +169,7 @@ int ConnectSend(uint8_t type, const uint8_t* data, uint32_t length)
 
     int result;
 
-    if (serverSocket == INVALID_SOCKET ||
-        length > MAX_PACKET_SIZE - 1) {
+    if (serverSocket == INVALID_SOCKET || length > MAX_PACKET_SIZE - 1) {
         return 0;
     }
 
@@ -220,15 +180,10 @@ int ConnectSend(uint8_t type, const uint8_t* data, uint32_t length)
 
     EnterCriticalSection(&sendLock);
 
-    result = sendAll(serverSocket, header, sizeof(header)) &&
-        sendAll(serverSocket, (const char*)&type, 1);
+    result = sendAll(serverSocket, header, sizeof(header)) && sendAll(serverSocket, (const char*)&type, 1);
 
     if (result && length > 0) {
-        result = sendAll(
-            serverSocket,
-            (const char*)data,
-            (int)length
-        );
+        result = sendAll(serverSocket, (const char*)data, (int)length);
     }
 
     LeaveCriticalSection(&sendLock);
@@ -241,24 +196,17 @@ int ConnectReceive(uint8_t* type, uint8_t* data, uint32_t* length)
     uint32_t networkLength;
     uint32_t frameLength;
 
-    if (serverSocket == INVALID_SOCKET ||
-        type == NULL ||
-        data == NULL ||
-        length == NULL) {
+    if (serverSocket == INVALID_SOCKET || type == NULL || data == NULL || length == NULL) {
         return 0;
     }
 
-    if (!receiveAll(
-        serverSocket,
-        (char*)&networkLength,
-        sizeof(networkLength))) {
+    if (!receiveAll(serverSocket, (char*)&networkLength, sizeof(networkLength))) {
         return 0;
     }
 
     frameLength = ntohl(networkLength);
 
-    if (frameLength < 1 ||
-        frameLength > MAX_PACKET_SIZE) {
+    if (frameLength < 1 || frameLength > MAX_PACKET_SIZE) {
         return 0;
     }
 
@@ -268,8 +216,7 @@ int ConnectReceive(uint8_t* type, uint8_t* data, uint32_t* length)
 
     *length = frameLength - 1;
 
-    if (*length > 0 &&
-        !receiveAll(serverSocket, (char*)data, (int)*length)) {
+    if (*length > 0 && !receiveAll(serverSocket, (char*)data, (int)*length)) {
         return 0;
     }
 
