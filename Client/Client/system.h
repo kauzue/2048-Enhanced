@@ -1,6 +1,5 @@
 ﻿#pragma once
 
-#include <wchar.h>
 #include "common.h"
 
 #define UP 1

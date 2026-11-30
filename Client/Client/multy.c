@@ -1,5 +1,4 @@
-﻿
-#include <stdio.h>
+﻿#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -83,10 +82,15 @@ static void writeText(char* target, size_t size, const char* source)
 {
     size_t length;
 
-    if (target == NULL || source == NULL || size == 0) return;
+    if (target == NULL || source == NULL || size == 0) {
+        return;
+    }
 
     length = strlen(source);
-    if (length >= size) length = size - 1;
+
+    if (length >= size) {
+        length = size - 1;
+    }
 
     memcpy(target, source, length);
     target[length] = '\0';
@@ -122,7 +126,9 @@ static void parseRoomState(const uint8_t* data, uint32_t length)
     uint32_t offset = 5;
     int i;
 
-    if (length < 12) return;
+    if (length < 12) {
+        return;
+    }
 
     EnterCriticalSection(&stateLock);
 
@@ -140,13 +146,17 @@ static void parseRoomState(const uint8_t* data, uint32_t length)
     for (i = 0; i < 2; i++) {
         uint8_t nameLength;
 
-        if (offset + 3 > length) break;
+        if (offset + 3 > length) {
+            break;
+        }
 
         multiState.present[i] = data[offset++];
         multiState.ready[i] = data[offset++];
         nameLength = data[offset++];
 
-        if (nameLength > NAME_LENGTH || offset + nameLength > length) break;
+        if (nameLength > NAME_LENGTH || offset + nameLength > length) {
+            break;
+        }
 
         memcpy(multiState.names[i], data + offset, nameLength);
         multiState.names[i][nameLength] = '\0';
@@ -168,7 +178,9 @@ static void parseGameState(const uint8_t* data, uint32_t length)
     int y;
     int x;
 
-    if (length < 63) return;
+    if (length < 63) {
+        return;
+    }
 
     EnterCriticalSection(&stateLock);
 
@@ -416,8 +428,13 @@ static MultiState getState(void)
 
 static uint32_t exponentToTile(uint8_t exponent)
 {
-    if (exponent == 0) return 0;
-    if (exponent >= 31) return 0x80000000u;
+    if (exponent == 0) {
+        return 0;
+    }
+
+    if (exponent >= 31) {
+        return 0x80000000u;
+    }
 
     return 1u << exponent;
 }
@@ -475,7 +492,9 @@ static void getColors(
         whiteblack
     };
 
-    if (scheme > 3) scheme = 0;
+    if (scheme > 3) {
+        scheme = 0;
+    }
 
     *foreground = schemes[scheme][(1 + value * 2) % sizeof(original)];
     *background = schemes[scheme][(value * 2) % sizeof(original)];
@@ -562,7 +581,9 @@ static void drawRoom(const MultiState* state)
         printf("방장이 게임 모드를 선택하고 시작할 때까지 기다려 주세요.\n");
     }
 
-    if (state->message[0]) printf("\n%s\n", state->message);
+    if (state->message[0]) {
+        printf("\n%s\n", state->message);
+    }
 
     fflush(stdout);
 }
@@ -638,7 +659,9 @@ static void drawGame(const MultiState* state, int clear)
     int y;
     int line;
 
-    if (clear) printf("\033[2J");
+    if (clear) {
+        printf("\033[2J");
+    }
 
     printf("\033[H");
     printf("2048.c MULTIPLAYER\033[K\n\n");
@@ -690,7 +713,9 @@ static void drawGame(const MultiState* state, int clear)
         printf("상대방 게임 상태: 종료\033[K\n");
     }
 
-    if (state->message[0]) printf("%s\033[K\n", state->message);
+    if (state->message[0]) {
+        printf("%s\033[K\n", state->message);
+    }
 
     printf("\033[K");
     fflush(stdout);
@@ -791,7 +816,9 @@ static void drawResult(const MultiState* state)
         printf("상대방이 퇴장하여 재시작할 수 없습니다.\n");
     }
 
-    if (state->message[0]) printf("%s\n", state->message);
+    if (state->message[0]) {
+        printf("%s\n", state->message);
+    }
 
     fflush(stdout);
 }
@@ -800,7 +827,9 @@ static int readConsoleKey(void)
 {
     int key = _getch();
 
-    if (key == 0 || key == 224) return 256 + _getch();
+    if (key == 0 || key == 224) {
+        return 256 + _getch();
+    }
 
     return key;
 }
@@ -809,12 +838,13 @@ static size_t getLastCharacterLength(const char* input, size_t length)
 {
     size_t start;
 
-    if (length == 0) return 0;
+    if (length == 0) {
+        return 0;
+    }
 
     start = length - 1;
 
-    while (start > 0 &&
-        (((unsigned char)input[start] & 0xC0) == 0x80)) {
+    while (start > 0 && (((unsigned char)input[start] & 0xC0) == 0x80)) {
         start--;
     }
 
@@ -854,7 +884,9 @@ static int readPlayerName(char* name, size_t size)
     while (1) {
         key = _getch();
 
-        if (key == '\r' || key == '\n') break;
+        if (key == '\r' || key == '\n') {
+            break;
+        }
 
         if (key == 8) {
             if (length > 0) {
@@ -878,7 +910,9 @@ static int readPlayerName(char* name, size_t size)
             continue;
         }
 
-        if (key < 32 || key > 255) continue;
+        if (key < 32 || key > 255) {
+            continue;
+        }
 
         characterBytes[0] = (char)key;
         characterLength = 1;
@@ -897,7 +931,9 @@ static int readPlayerName(char* name, size_t size)
             characterBytes[i] = (char)_getch();
         }
 
-        if (length + characterLength > NAME_LENGTH) continue;
+        if (length + characterLength > NAME_LENGTH) {
+            continue;
+        }
 
         memcpy(input + length, characterBytes, characterLength);
         guiWriteBytes(characterBytes, characterLength);
@@ -912,13 +948,11 @@ static int readPlayerName(char* name, size_t size)
     start = 0;
     end = length;
 
-    while (start < end &&
-        (input[start] == ' ' || input[start] == '\t')) {
+    while (start < end && (input[start] == ' ' || input[start] == '\t')) {
         start++;
     }
 
-    while (end > start &&
-        (input[end - 1] == ' ' || input[end - 1] == '\t')) {
+    while (end > start && (input[end - 1] == ' ' || input[end - 1] == '\t')) {
         end--;
     }
 
@@ -936,7 +970,10 @@ static int readPlayerName(char* name, size_t size)
     }
 
     length = end - start;
-    if (length >= size) length = size - 1;
+
+    if (length >= size) {
+        length = size - 1;
+    }
 
     memmove(name, input + start, length);
     name[length] = '\0';
@@ -956,7 +993,9 @@ static int registerPlayerName(char* name, size_t size)
     y = (y - 9) / 2 + 4;
 
     while (1) {
-        if (!readPlayerName(name, size)) return 0;
+        if (!readPlayerName(name, size)) {
+            return 0;
+        }
 
         fflush(stdout);
 
@@ -991,7 +1030,9 @@ static int registerPlayerName(char* name, size_t size)
 
             LeaveCriticalSection(&stateLock);
 
-            if (nameStatus == 1) return 1;
+            if (nameStatus == 1) {
+                return 1;
+            }
 
             if (nameStatus == -1) {
                 MoveCursor(x, y);
@@ -1014,8 +1055,7 @@ static int registerPlayerName(char* name, size_t size)
                 break;
             }
 
-            if (screen == SCREEN_ERROR ||
-                !InterlockedCompareExchange(&receiveRunning, 1, 1)) {
+            if (screen == SCREEN_ERROR || !InterlockedCompareExchange(&receiveRunning, 1, 1)) {
                 return 0;
             }
 
@@ -1051,7 +1091,9 @@ static int readRoomCode(char* code, size_t size)
     size_t length = 0;
     int key;
 
-    if (code == NULL || size < 6) return 0;
+    if (code == NULL || size < 6) {
+        return 0;
+    }
 
     memset(code, 0, size);
 
@@ -1089,8 +1131,13 @@ static int readRoomCode(char* code, size_t size)
             continue;
         }
 
-        if (key < '0' || key > '9') continue;
-        if (length >= 5 || length + 1 >= size) continue;
+        if (key < '0' || key > '9') {
+            continue;
+        }
+
+        if (length >= 5 || length + 1 >= size) {
+            continue;
+        }
 
         code[length++] = (char)key;
 
@@ -1120,7 +1167,9 @@ static void setTargetScore(void)
     while (1) {
         key = readConsoleKey();
 
-        if (key == '\r') break;
+        if (key == '\r') {
+            break;
+        }
 
         if (key == 27) {
             guiSetCursorVisible(0);
@@ -1145,8 +1194,7 @@ static void setTargetScore(void)
     input[length] = '\0';
     value = strtoul(input, &end, 10);
 
-    if (length == 0 || end == input || *end != '\0' ||
-        value < 1 || value > 99) {
+    if (length == 0 || end == input || *end != '\0' || value < 1 || value > 99) {
         setMessage("목표 점수는 1~99 사이의 숫자로 입력해야 합니다.");
         return;
     }
@@ -1184,10 +1232,7 @@ static void processRoomInput(const MultiState* state, int key)
             setTargetScore();
         }
         else if (key == 's' || key == 'S') {
-            if (state->modeSelected &&
-                state->present[0] &&
-                state->present[1] &&
-                state->ready[1]) {
+            if (state->modeSelected && state->present[0] && state->present[1] && state->ready[1]) {
                 ConnectSend(MSG_START_GAME, NULL, 0);
             }
         }
@@ -1254,9 +1299,17 @@ static int multiplayerPauseMenu(void)
         titleX = (width - 18) / 2;
         y = (height - 9) / 2;
 
-        if (x < 2) x = 2;
-        if (titleX < 0) titleX = 0;
-        if (y < 0) y = 0;
+        if (x < 2) {
+            x = 2;
+        }
+
+        if (titleX < 0) {
+            titleX = 0;
+        }
+
+        if (y < 0) {
+            y = 0;
+        }
 
         MoveCursor(titleX, y);
         printWideText(L"멀티플레이 일시정지");
@@ -1274,7 +1327,9 @@ static int multiplayerPauseMenu(void)
         while (1) {
             key = readKey();
 
-            if (key == 27) return 0;
+            if (key == 27) {
+                return 0;
+            }
 
             if (key == 65 && selected > 0) {
                 MoveCursor(x - 2, y + 2 + selected * 2);
@@ -1301,9 +1356,16 @@ static int multiplayerPauseMenu(void)
             fflush(stdout);
         }
 
-        if (selected == 0) return 0;
-        if (selected == 1) showSettingsMenu();
-        else if (selected == 2) return 1;
+        if (selected == 0) {
+            return 0;
+        }
+
+        if (selected == 1) {
+            showSettingsMenu();
+        }
+        else if (selected == 2) {
+            return 1;
+        }
     }
 }
 
@@ -1313,7 +1375,9 @@ static void processGameInput(const MultiState* state, int key)
     int valid = 1;
 
     if (key == 27) {
-        if (state->status[state->slot] != PLAYER_ACTIVE) return;
+        if (state->status[state->slot] != PLAYER_ACTIVE) {
+            return;
+        }
 
         if (multiplayerPauseMenu()) {
             if (confirmSurrender()) {
@@ -1364,7 +1428,9 @@ static void processGameInput(const MultiState* state, int key)
         break;
     }
 
-    if (valid) ConnectSend(MSG_MOVE, &direction, 1);
+    if (valid) {
+        ConnectSend(MSG_MOVE, &direction, 1);
+    }
 }
 
 static void processResultInput(const MultiState* state, int key)
@@ -1482,7 +1548,9 @@ void startMultiplayer(void)
             printf("2. 방 접속\n");
             printf("Q. 메인 화면으로\n\n");
 
-            if (state.message[0]) printf("%s\n\n", state.message);
+            if (state.message[0]) {
+                printf("%s\n\n", state.message);
+            }
 
             printf("선택: ");
             fflush(stdout);
@@ -1581,7 +1649,9 @@ void startMultiplayer(void)
 
                 printf("서버 응답을 기다리는 중입니다...\n");
 
-                if (state.message[0]) printf("%s\n", state.message);
+                if (state.message[0]) {
+                    printf("%s\n", state.message);
+                }
 
                 fflush(stdout);
             }
@@ -1589,7 +1659,9 @@ void startMultiplayer(void)
             Sleep(50);
         }
         else if (state.screen == SCREEN_ROOM) {
-            if (stateChanged) drawRoom(&state);
+            if (stateChanged) {
+                drawRoom(&state);
+            }
 
             if (_kbhit()) {
                 processRoomInput(&state, readConsoleKey());
@@ -1612,7 +1684,9 @@ void startMultiplayer(void)
             Sleep(50);
         }
         else if (state.screen == SCREEN_RESULT) {
-            if (stateChanged) drawResult(&state);
+            if (stateChanged) {
+                drawResult(&state);
+            }
 
             if (_kbhit()) {
                 processResultInput(&state, readConsoleKey());
