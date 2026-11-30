@@ -15,13 +15,10 @@ static const char* getModeName(void)
     switch (currentMode) {
     case SINGLE_MODE_2048:
         return "2048";
-
     case SINGLE_MODE_4096:
         return "4096";
-
     case SINGLE_MODE_INFINITE:
         return "Infinite";
-
     default:
         return "2048";
     }
@@ -32,10 +29,8 @@ static uint8_t getTarget(void)
     switch (currentMode) {
     case SINGLE_MODE_2048:
         return 11;
-
     case SINGLE_MODE_4096:
         return 12;
-
     default:
         return 0;
     }
@@ -48,11 +43,6 @@ static uint64_t getTileValue(uint8_t exponent)
     }
 
     return (uint64_t)1 << exponent;
-}
-
-static void getColors(uint8_t value, uint8_t* foreground, uint8_t* background)
-{
-    getTileColors(value, foreground, background);
 }
 
 static uint8_t getDigitCount(uint64_t number)
@@ -90,22 +80,14 @@ static void drawBoard(void)
 
     printf("\033[H");
 
-    printf(
-        "2048 Enhanced - %s %17llu pts\n\n",
-        getModeName(),
-        (unsigned long long)score
-    );
+    printf("2048 Enhanced - %s %17llu pts\n\n", getModeName(), (unsigned long long)score);
 
     for (y = 0; y < SIZE; y++) {
         for (line = 0; line < cellHeight; line++) {
             for (x = 0; x < SIZE; x++) {
-                getColors(board[x][y], &fg, &bg);
+                getTileColors(board[x][y], &fg, &bg);
 
-                printf(
-                    "\033[38;5;%u;48;5;%um",
-                    (unsigned int)fg,
-                    (unsigned int)bg
-                );
+                printf("\033[38;5;%u;48;5;%um", (unsigned int)fg, (unsigned int)bg);
 
                 if (line != middleLine) {
                     printf("%*s", cellWidth, "");
@@ -116,14 +98,7 @@ static void drawBoard(void)
                     int left = padding > 0 ? padding / 2 : 0;
                     int right = padding > 0 ? padding - left : 0;
 
-                    printf(
-                        "%*s%llu%*s",
-                        left,
-                        "",
-                        (unsigned long long)number,
-                        right,
-                        ""
-                    );
+                    printf("%*s%llu%*s", left, "", (unsigned long long)number, right, "");
                 }
                 else {
                     int left = cellWidth / 2;
@@ -142,9 +117,7 @@ static void drawBoard(void)
     }
 
     printf("\n        ");
-
     printWideText(L"\u2190,\u2191,\u2192,\u2193");
-
     printf(" or ESC        \n");
 
     fflush(stdout);
@@ -189,10 +162,7 @@ static bool slideArray(uint8_t array[SIZE])
                 if (array[t] == 0) {
                     array[t] = array[x];
                 }
-                else if (
-                    array[t] == array[x] &&
-                    array[t] < 63
-                    ) {
+                else if (array[t] == array[x] && array[t] < 63) {
                     array[t]++;
 
                     tileScore = getTileValue(array[t]);
@@ -227,15 +197,9 @@ static void rotateBoard(void)
     for (i = 0; i < n / 2; i++) {
         for (j = i; j < n - i - 1; j++) {
             tmp = board[i][j];
-
             board[i][j] = board[j][n - i - 1];
-
-            board[j][n - i - 1] =
-                board[n - i - 1][n - j - 1];
-
-            board[n - i - 1][n - j - 1] =
-                board[n - j - 1][i];
-
+            board[j][n - i - 1] = board[n - i - 1][n - j - 1];
+            board[n - i - 1][n - j - 1] = board[n - j - 1][i];
             board[n - j - 1][i] = tmp;
         }
     }
@@ -258,7 +222,6 @@ static bool moveLeft(void)
     bool success;
 
     rotateBoard();
-
     success = moveUp();
 
     rotateBoard();
@@ -379,12 +342,12 @@ static void addRandom(void)
     }
 
     if (len > 0) {
-        r = rand() % len;
+        r = (uint8_t)(rand() % len);
 
         x = list[r][0];
         y = list[r][1];
 
-        n = (rand() % 10) / 9 + 1;
+        n = (rand() % 10 == 0) ? 2 : 1;
 
         board[x][y] = n;
     }
@@ -426,7 +389,7 @@ static bool hasTargetTile(void)
 
 static void showSaveResult(bool success)
 {
-    system("cls");
+    printf("\033[2J\033[H");
 
     if (success) {
         printWideText(L"현재 모드의 게임을 저장했습니다.\n\n");
@@ -435,9 +398,7 @@ static void showSaveResult(bool success)
         printWideText(L"저장에 실패했습니다.\n\n");
     }
 
-    printWideText(
-        L"아무 키나 누르면 게임으로 돌아갑니다."
-    );
+    printWideText(L"아무 키나 누르면 게임으로 돌아갑니다.");
 
     readKey();
 }
@@ -453,9 +414,7 @@ static void showGameResult(bool won)
         printf("          GAME OVER          \n");
     }
 
-    printWideText(
-        L"\n아무 키나 누르면 돌아갑니다."
-    );
+    printWideText(L"\n아무 키나 누르면 돌아갑니다.");
 
     readKey();
 }
@@ -488,9 +447,7 @@ static void runSingleGame(void)
             action = pauseMenu(currentMode);
 
             if (action == PAUSE_SAVE) {
-                showSaveResult(
-                    saveGame(currentMode, score, board)
-                );
+                showSaveResult(saveGame(currentMode, score, board));
 
                 printf("\033[2J\033[H");
                 drawBoard();
@@ -590,10 +547,7 @@ static void runSingleGame(void)
 
 void startSingleGame(int mode)
 {
-    if (
-        mode < SINGLE_MODE_2048 ||
-        mode > SINGLE_MODE_INFINITE
-        ) {
+    if (mode < SINGLE_MODE_2048 || mode > SINGLE_MODE_INFINITE) {
         return;
     }
 
@@ -613,10 +567,7 @@ bool loadSingleGame(int mode)
 
     int x, y;
 
-    if (
-        mode < SINGLE_MODE_2048 ||
-        mode > SINGLE_MODE_INFINITE
-        ) {
+    if (mode < SINGLE_MODE_2048 || mode > SINGLE_MODE_INFINITE) {
         return false;
     }
 

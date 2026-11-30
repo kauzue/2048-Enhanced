@@ -1,16 +1,14 @@
-﻿#include <stdio.h>
-#include <stdlib.h>
-#include <signal.h>
-#include <windows.h>
+﻿#include <signal.h>
 
 #include "init.h"
+#include "common.h"
 #include "single.h"
 #include "system.h"
 #include "multy.h"
 
 static void showMessage(const wchar_t* message)
 {
-    system("cls");
+    guiClear();
 
     printWideText(message);
     printWideText(L"\n\n아무 키나 누르면 돌아갑니다.");
@@ -34,14 +32,13 @@ static void printLoadMenu(void)
     };
 
     int width, height;
-    int x, y;
-    int titleX;
+    int x, y, titleX;
     int key;
     int selected = 0;
     int i;
 
     while (1) {
-        system("cls");
+        guiClear();
 
         getConsoleSize(&width, &height);
 
@@ -49,17 +46,9 @@ static void printLoadMenu(void)
         titleX = (width - 9) / 2;
         y = (height - 9) / 2;
 
-        if (x < 2) {
-            x = 2;
-        }
-
-        if (titleX < 0) {
-            titleX = 0;
-        }
-
-        if (y < 0) {
-            y = 0;
-        }
+        if (x < 2) x = 2;
+        if (titleX < 0) titleX = 0;
+        if (y < 0) y = 0;
 
         MoveCursor(titleX, y);
         printWideText(L"불러오기");
@@ -70,9 +59,7 @@ static void printLoadMenu(void)
         }
 
         MoveCursor(x - 2, y + 2 + selected * 2);
-        printf(">");
-
-        fflush(stdout);
+        guiPrintf(">");
 
         while (1) {
             key = ControlKey();
@@ -85,29 +72,27 @@ static void printLoadMenu(void)
             case UP:
                 if (selected > 0) {
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(" ");
+                    guiPrintf(" ");
 
                     selected--;
 
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(">");
+                    guiPrintf(">");
                 }
                 break;
 
             case DOWN:
                 if (selected < 3) {
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(" ");
+                    guiPrintf(" ");
 
                     selected++;
 
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(">");
+                    guiPrintf(">");
                 }
                 break;
             }
-
-            fflush(stdout);
         }
 
         if (selected == 3) {
@@ -115,9 +100,7 @@ static void printLoadMenu(void)
         }
 
         if (!loadSingleGame(loadModes[selected])) {
-            showMessage(
-                L"해당 모드의 저장 파일이 없거나 불러올 수 없습니다."
-            );
+            showMessage(L"해당 모드의 저장 파일이 없거나 불러올 수 없습니다.");
         }
     }
 }
@@ -134,14 +117,13 @@ static void printSingleMenu(void)
     };
 
     int width, height;
-    int x, y;
-    int titleX;
+    int x, y, titleX;
     int key;
     int selected = 0;
     int i;
 
     while (1) {
-        system("cls");
+        guiClear();
 
         getConsoleSize(&width, &height);
 
@@ -149,17 +131,9 @@ static void printSingleMenu(void)
         titleX = (width - 15) / 2;
         y = (height - 13) / 2;
 
-        if (x < 2) {
-            x = 2;
-        }
-
-        if (titleX < 0) {
-            titleX = 0;
-        }
-
-        if (y < 0) {
-            y = 0;
-        }
+        if (x < 2) x = 2;
+        if (titleX < 0) titleX = 0;
+        if (y < 0) y = 0;
 
         MoveCursor(titleX, y);
         printWideText(L"싱글 플레이");
@@ -170,9 +144,7 @@ static void printSingleMenu(void)
         }
 
         MoveCursor(x - 2, y + 2 + selected * 2);
-        printf(">");
-
-        fflush(stdout);
+        guiPrintf(">");
 
         while (1) {
             key = ControlKey();
@@ -185,29 +157,27 @@ static void printSingleMenu(void)
             case UP:
                 if (selected > 0) {
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(" ");
+                    guiPrintf(" ");
 
                     selected--;
 
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(">");
+                    guiPrintf(">");
                 }
                 break;
 
             case DOWN:
                 if (selected < 5) {
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(" ");
+                    guiPrintf(" ");
 
                     selected++;
 
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(">");
+                    guiPrintf(">");
                 }
                 break;
             }
-
-            fflush(stdout);
         }
 
         switch (selected) {
@@ -253,14 +223,13 @@ void printMainMenu(void)
     };
 
     int width, height;
-    int x, y;
-    int titleX;
+    int x, y, titleX;
     int key;
     int selected = 0;
     int i;
 
     while (1) {
-        system("cls");
+        guiClear();
 
         getConsoleSize(&width, &height);
 
@@ -268,17 +237,9 @@ void printMainMenu(void)
         titleX = (width - 13) / 2;
         y = (height - 9) / 2;
 
-        if (x < 2) {
-            x = 2;
-        }
-
-        if (titleX < 0) {
-            titleX = 0;
-        }
-
-        if (y < 0) {
-            y = 0;
-        }
+        if (x < 2) x = 2;
+        if (titleX < 0) titleX = 0;
+        if (y < 0) y = 0;
 
         MoveCursor(titleX, y);
         printWideText(L"2048 Enhanced");
@@ -289,9 +250,7 @@ void printMainMenu(void)
         }
 
         MoveCursor(x - 2, y + 2 + selected * 2);
-        printf(">");
-
-        fflush(stdout);
+        guiPrintf(">");
 
         while (1) {
             key = ControlKey();
@@ -304,29 +263,27 @@ void printMainMenu(void)
             case UP:
                 if (selected > 0) {
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(" ");
+                    guiPrintf(" ");
 
                     selected--;
 
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(">");
+                    guiPrintf(">");
                 }
                 break;
 
             case DOWN:
                 if (selected < 3) {
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(" ");
+                    guiPrintf(" ");
 
                     selected++;
 
                     MoveCursor(x - 2, y + 2 + selected * 2);
-                    printf(">");
+                    guiPrintf(">");
                 }
                 break;
             }
-
-            fflush(stdout);
         }
 
         switch (selected) {
@@ -343,7 +300,7 @@ void printMainMenu(void)
             break;
 
         case 3:
-            system("cls");
+            guiClear();
             return;
         }
     }

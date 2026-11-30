@@ -7,6 +7,7 @@
 #include <wchar.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <limits.h>
 
 #include "gui.h"
 
@@ -32,6 +33,7 @@ static GuiCell cells[GUI_MAX_ROWS][GUI_MAX_COLS];
 
 static HWND mainWindow;
 static HFONT gameFont;
+static HBRUSH paletteBrushes[256];
 
 static int columns = 100;
 static int rows = 32;
@@ -69,8 +71,6 @@ static wchar_t pendingHighSurrogate;
 static CRITICAL_SECTION screenLock;
 static int screenLockInitialized;
 
-static PromptState promptState;
-
 static COLORREF paletteColor(int index)
 {
     static const COLORREF basic[16] = {
@@ -85,9 +85,17 @@ static COLORREF paletteColor(int index)
     int g;
     int b;
 
-    if (index < 0) index = 0;
-    if (index > 255) index = 255;
-    if (index < 16) return basic[index];
+    if (index < 0) {
+        index = 0;
+    }
+
+    if (index > 255) {
+        index = 255;
+    }
+
+    if (index < 16) {
+        return basic[index];
+    }
 
     if (index >= 232) {
         n = 8 + (index - 232) * 10;
@@ -106,18 +114,24 @@ static COLORREF paletteColor(int index)
     return RGB(r, g, b);
 }
 
-static void lockScreen(void) { if (screenLockInitialized) EnterCriticalSection(&screenLock); }
-static void unlockScreen(void) { if (screenLockInitialized) LeaveCriticalSection(&screenLock); }
-
-static void pushKey(int key)
+static int pushKey(int key)
 {
     LONG w = InterlockedCompareExchange(&queueWrite, 0, 0);
     LONG r = InterlockedCompareExchange(&queueRead, 0, 0);
+    LONG next = (w + 1) % GUI_QUEUE_SIZE;
 
-    if (w - r >= GUI_QUEUE_SIZE - 8) return;
+    if (next == r) {
+        return 0;
+    }
 
-    keyQueue[w % GUI_QUEUE_SIZE] = key;
-    InterlockedExchange(&queueWrite, w + 1);
+    if (key == 0 && (w + 2) % GUI_QUEUE_SIZE == r) {
+        return 0;
+    }
+
+    keyQueue[w] = key;
+    InterlockedExchange(&queueWrite, next);
+
+    return 1;
 }
 
 static int popKey(void)
@@ -127,10 +141,12 @@ static int popKey(void)
 
     int value;
 
-    if (r == w) return -1;
+    if (r == w) {
+        return -1;
+    }
 
-    value = keyQueue[r % GUI_QUEUE_SIZE];
-    InterlockedExchange(&queueRead, r + 1);
+    value = keyQueue[r];
+    InterlockedExchange(&queueRead, (r + 1) % GUI_QUEUE_SIZE);
 
     return value;
 }
@@ -140,9 +156,11 @@ static int isWide(wchar_t ch)
     return (ch >= 0x1100 && ch <= 0x11FF) ||
         (ch >= 0x2E80 && ch <= 0xA4CF) ||
         (ch >= 0xAC00 && ch <= 0xD7A3) ||
+        (ch >= 0xD7B0 && ch <= 0xD7FF) ||
         (ch >= 0xF900 && ch <= 0xFAFF) ||
         (ch >= 0xFE10 && ch <= 0xFE6F) ||
-        (ch >= 0xFF01 && ch <= 0xFF60);
+        (ch >= 0xFF01 && ch <= 0xFF60) ||
+        (ch >= 0xFFE0 && ch <= 0xFFE6);
 }
 
 static void clearCells(void)
@@ -162,9 +180,26 @@ static void clearCells(void)
     cursorY = 0;
 }
 
+static void scrollCellsUp(void)
+{
+    int x;
+
+    if (rows > 1) {
+        memmove(cells[0], cells[1], (size_t)(rows - 1) * sizeof(cells[0]));
+    }
+
+    for (x = 0; x < columns; ++x) {
+        cells[rows - 1][x].ch = L' ';
+        cells[rows - 1][x].fg = currentFg;
+        cells[rows - 1][x].bg = currentBg;
+    }
+}
+
 static void putChar(wchar_t ch)
 {
     int width;
+    int spaces;
+    int i;
 
     if (ch == L'\r') {
         cursorX = 0;
@@ -173,31 +208,55 @@ static void putChar(wchar_t ch)
 
     if (ch == L'\n') {
         cursorX = 0;
-        if (cursorY < rows - 1) cursorY++;
+
+        if (cursorY < rows - 1) {
+            cursorY++;
+        }
+        else {
+            scrollCellsUp();
+        }
+
         return;
     }
 
     if (ch == L'\b') {
-        if (cursorX > 0) cursorX--;
+        if (cursorX > 0) {
+            cursorX--;
+        }
+
         return;
     }
 
     if (ch == L'\t') {
-        cursorX = (cursorX + 4) & ~3;
+        spaces = 4 - cursorX % 4;
+
+        for (i = 0; i < spaces; ++i) {
+            putChar(L' ');
+        }
+
         return;
     }
 
-    if (ch < 32) return;
+    if (ch < 32) {
+        return;
+    }
 
     width = isWide(ch) ? 2 : 1;
 
-    if (cursorX >= columns) {
+    if (cursorX >= columns || (width == 2 && cursorX == columns - 1)) {
         cursorX = 0;
-        if (cursorY < rows - 1) cursorY++;
+
+        if (cursorY < rows - 1) {
+            cursorY++;
+        }
+        else {
+            scrollCellsUp();
+        }
     }
 
-    if (cursorY < 0 || cursorY >= GUI_MAX_ROWS ||
-        cursorX < 0 || cursorX >= GUI_MAX_COLS) return;
+    if (cursorY < 0 || cursorY >= GUI_MAX_ROWS || cursorX < 0 || cursorX >= GUI_MAX_COLS) {
+        return;
+    }
 
     cells[cursorY][cursorX].ch = ch;
     cells[cursorY][cursorX].fg = currentFg;
@@ -215,25 +274,70 @@ static void putChar(wchar_t ch)
 static void executeCsi(wchar_t finalChar)
 {
     int i;
+    int x;
+    int y;
     int p0 = csiCount > 0 ? csiParams[0] : 0;
+    int amount = p0 > 0 ? p0 : 1;
 
     if (finalChar == L'H' || finalChar == L'f') {
         cursorY = (csiCount > 0 && csiParams[0] > 0 ? csiParams[0] : 1) - 1;
         cursorX = (csiCount > 1 && csiParams[1] > 0 ? csiParams[1] : 1) - 1;
 
-        if (cursorY >= rows) cursorY = rows - 1;
-        if (cursorX >= columns) cursorX = columns - 1;
-        if (cursorY < 0) cursorY = 0;
-        if (cursorX < 0) cursorX = 0;
-    }
-    else if (finalChar == L'J' && (p0 == 2 || p0 == 0)) {
-        if (p0 == 2) {
-            clearCells();
+        if (cursorY >= rows) {
+            cursorY = rows - 1;
         }
-        else {
-            int y;
-            int x;
 
+        if (cursorX >= columns) {
+            cursorX = columns - 1;
+        }
+
+        if (cursorY < 0) {
+            cursorY = 0;
+        }
+
+        if (cursorX < 0) {
+            cursorX = 0;
+        }
+    }
+    else if (finalChar == L'A') {
+        cursorY -= amount;
+
+        if (cursorY < 0) {
+            cursorY = 0;
+        }
+    }
+    else if (finalChar == L'B') {
+        cursorY += amount;
+
+        if (cursorY >= rows) {
+            cursorY = rows - 1;
+        }
+    }
+    else if (finalChar == L'C') {
+        cursorX += amount;
+
+        if (cursorX >= columns) {
+            cursorX = columns - 1;
+        }
+    }
+    else if (finalChar == L'D') {
+        cursorX -= amount;
+
+        if (cursorX < 0) {
+            cursorX = 0;
+        }
+    }
+    else if (finalChar == L'J') {
+        if (p0 == 2) {
+            for (y = 0; y < rows; ++y) {
+                for (x = 0; x < columns; ++x) {
+                    cells[y][x].ch = L' ';
+                    cells[y][x].fg = currentFg;
+                    cells[y][x].bg = currentBg;
+                }
+            }
+        }
+        else if (p0 == 0) {
             for (y = cursorY; y < rows; ++y) {
                 for (x = (y == cursorY ? cursorX : 0); x < columns; ++x) {
                     cells[y][x].ch = L' ';
@@ -242,13 +346,33 @@ static void executeCsi(wchar_t finalChar)
                 }
             }
         }
+        else if (p0 == 1) {
+            for (y = 0; y <= cursorY; ++y) {
+                for (x = 0; x < (y == cursorY ? cursorX + 1 : columns); ++x) {
+                    cells[y][x].ch = L' ';
+                    cells[y][x].fg = currentFg;
+                    cells[y][x].bg = currentBg;
+                }
+            }
+        }
     }
     else if (finalChar == L'K') {
-        int x;
-        int begin = p0 == 2 ? 0 : cursorX;
-
-        if (cursorY >= 0 && cursorY < rows) {
-            for (x = begin; x < columns; ++x) {
+        if (p0 == 0) {
+            for (x = cursorX; x < columns; ++x) {
+                cells[cursorY][x].ch = L' ';
+                cells[cursorY][x].fg = currentFg;
+                cells[cursorY][x].bg = currentBg;
+            }
+        }
+        else if (p0 == 1) {
+            for (x = 0; x <= cursorX; ++x) {
+                cells[cursorY][x].ch = L' ';
+                cells[cursorY][x].fg = currentFg;
+                cells[cursorY][x].bg = currentBg;
+            }
+        }
+        else if (p0 == 2) {
+            for (x = 0; x < columns; ++x) {
                 cells[cursorY][x].ch = L' ';
                 cells[cursorY][x].fg = currentFg;
                 cells[cursorY][x].bg = currentBg;
@@ -263,34 +387,62 @@ static void executeCsi(wchar_t finalChar)
                 currentFg = 7;
                 currentBg = 0;
             }
-            else if (v == 39) currentFg = 7;
-            else if (v == 49) currentBg = 0;
+            else if (v == 39) {
+                currentFg = 7;
+            }
+            else if (v == 49) {
+                currentBg = 0;
+            }
             else if (v == 38 && i + 2 < csiCount && csiParams[i + 1] == 5) {
-                currentFg = (unsigned char)csiParams[i + 2];
+                int color = csiParams[i + 2];
+
+                if (color > 255) {
+                    color = 255;
+                }
+
+                currentFg = (unsigned char)color;
                 i += 2;
             }
             else if (v == 48 && i + 2 < csiCount && csiParams[i + 1] == 5) {
-                currentBg = (unsigned char)csiParams[i + 2];
+                int color = csiParams[i + 2];
+
+                if (color > 255) {
+                    color = 255;
+                }
+
+                currentBg = (unsigned char)color;
                 i += 2;
             }
-            else if (v >= 30 && v <= 37) currentFg = (unsigned char)(v - 30);
-            else if (v >= 90 && v <= 97) currentFg = (unsigned char)(v - 90 + 8);
-            else if (v >= 40 && v <= 47) currentBg = (unsigned char)(v - 40);
-            else if (v >= 100 && v <= 107) currentBg = (unsigned char)(v - 100 + 8);
+            else if (v >= 30 && v <= 37) {
+                currentFg = (unsigned char)(v - 30);
+            }
+            else if (v >= 90 && v <= 97) {
+                currentFg = (unsigned char)(v - 90 + 8);
+            }
+            else if (v >= 40 && v <= 47) {
+                currentBg = (unsigned char)(v - 40);
+            }
+            else if (v >= 100 && v <= 107) {
+                currentBg = (unsigned char)(v - 100 + 8);
+            }
         }
     }
-    else if ((finalChar == L'l' || finalChar == L'h') && csiPrivate) {
+    else if ((finalChar == L'l' || finalChar == L'h') && csiPrivate && p0 == 25) {
         cursorVisible = finalChar == L'h';
     }
 }
 
-static void feedWide(const wchar_t* text)
+void feedWide(const wchar_t* text)
 {
     const wchar_t* p;
 
-    if (!text) return;
+    if (!text) {
+        return;
+    }
 
-    lockScreen();
+    if (screenLockInitialized) {
+        EnterCriticalSection(&screenLock);
+    }
 
     for (p = text; *p; ++p) {
         wchar_t ch = *p;
@@ -313,33 +465,57 @@ static void feedWide(const wchar_t* text)
                 memset(csiParams, 0, sizeof(csiParams));
             }
             else {
-                escState = 0;
+                escState = ch == 27 ? 1 : 0;
             }
         }
         else {
             if (ch >= L'0' && ch <= L'9') {
-                csiValue = csiValue * 10 + (int)(ch - L'0');
+                if (csiValue < 100000) {
+                    csiValue = csiValue * 10 + (int)(ch - L'0');
+
+                    if (csiValue > 100000) {
+                        csiValue = 100000;
+                    }
+                }
+
                 csiHasValue = 1;
             }
             else if (ch == L';') {
-                if (csiCount < 8) csiParams[csiCount++] = csiHasValue ? csiValue : 0;
+                if (csiCount < 8) {
+                    csiParams[csiCount++] = csiHasValue ? csiValue : 0;
+                }
+
                 csiValue = 0;
                 csiHasValue = 0;
             }
-            else if (ch == L'?') {
+            else if (ch == L'?' && csiCount == 0 && !csiHasValue) {
                 csiPrivate = 1;
             }
+            else if (ch == 27) {
+                escState = 1;
+                csiCount = 0;
+                csiValue = 0;
+                csiHasValue = 0;
+                csiPrivate = 0;
+            }
             else {
-                if (csiCount < 8) csiParams[csiCount++] = csiHasValue ? csiValue : 0;
+                if (csiCount < 8) {
+                    csiParams[csiCount++] = csiHasValue ? csiValue : 0;
+                }
+
                 executeCsi(ch);
                 escState = 0;
             }
         }
     }
 
-    unlockScreen();
+    if (screenLockInitialized) {
+        LeaveCriticalSection(&screenLock);
+    }
 
-    if (mainWindow) InvalidateRect(mainWindow, NULL, FALSE);
+    if (mainWindow) {
+        InvalidateRect(mainWindow, NULL, FALSE);
+    }
 }
 
 static void drawWindow(HDC dc)
@@ -350,22 +526,27 @@ static void drawWindow(HDC dc)
     int offsetY;
     int contentWidth;
     int contentHeight;
+    int textY;
+    int textHeight;
 
     RECT clientRect;
     RECT rc;
+    TEXTMETRICW tm;
 
     HBRUSH brush;
     HGDIOBJ oldFont = NULL;
 
-    if (!mainWindow) return;
+    if (!mainWindow) {
+        return;
+    }
 
-    lockScreen();
+    if (screenLockInitialized) {
+        EnterCriticalSection(&screenLock);
+    }
 
     GetClientRect(mainWindow, &clientRect);
 
-    brush = CreateSolidBrush(RGB(0, 0, 0));
-    FillRect(dc, &clientRect, brush);
-    DeleteObject(brush);
+    FillRect(dc, &clientRect, (HBRUSH)GetStockObject(BLACK_BRUSH));
 
     contentWidth = columns * cellWidth;
     contentHeight = rows * cellHeight;
@@ -373,12 +554,36 @@ static void drawWindow(HDC dc)
     offsetX = (clientRect.right - contentWidth) / 2;
     offsetY = (clientRect.bottom - contentHeight) / 2;
 
-    if (offsetX < 0) offsetX = 0;
-    if (offsetY < 0) offsetY = 0;
+    if (offsetX < 0) {
+        offsetX = 0;
+    }
+
+    if (offsetY < 0) {
+        offsetY = 0;
+    }
 
     SetBkMode(dc, TRANSPARENT);
 
-    if (gameFont) oldFont = SelectObject(dc, gameFont);
+    if (gameFont) {
+        oldFont = SelectObject(dc, gameFont);
+
+        if (oldFont == HGDI_ERROR) {
+            oldFont = NULL;
+        }
+    }
+
+    if (GetTextMetricsW(dc, &tm)) {
+        textHeight = tm.tmHeight;
+    }
+    else {
+        textHeight = cellHeight;
+    }
+
+    textY = (cellHeight - textHeight) / 2;
+
+    if (textY < 0) {
+        textY = 0;
+    }
 
     for (y = 0; y < rows; ++y) {
         for (x = 0; x < columns; ++x) {
@@ -389,9 +594,16 @@ static void drawWindow(HDC dc)
             rc.right = rc.left + cellWidth;
             rc.bottom = rc.top + cellHeight;
 
-            brush = CreateSolidBrush(paletteColor(c->bg));
-            FillRect(dc, &rc, brush);
-            DeleteObject(brush);
+            brush = paletteBrushes[c->bg];
+
+            if (!brush) {
+                brush = CreateSolidBrush(paletteColor(c->bg));
+                paletteBrushes[c->bg] = brush;
+            }
+
+            if (brush) {
+                FillRect(dc, &rc, brush);
+            }
         }
     }
 
@@ -399,30 +611,45 @@ static void drawWindow(HDC dc)
         for (x = 0; x < columns; ++x) {
             GuiCell* c = &cells[y][x];
 
-            if (c->ch && c->ch != L' ') {
-                SetTextColor(dc, paletteColor(c->fg));
-                TextOutW(dc, offsetX + x * cellWidth, offsetY + y * cellHeight, &c->ch, 1);
+            if (!c->ch || c->ch == L' ') {
+                continue;
             }
+
+            rc.left = offsetX + x * cellWidth;
+            rc.top = offsetY + y * cellHeight;
+            rc.right = rc.left + cellWidth * (isWide(c->ch) ? 2 : 1);
+            rc.bottom = rc.top + cellHeight;
+
+            SetTextColor(dc, paletteColor(c->fg));
+
+            ExtTextOutW(dc, rc.left, rc.top + textY, ETO_CLIPPED, &rc, &c->ch, 1, NULL);
         }
     }
 
     if (cursorVisible && cursorY >= 0 && cursorY < rows && cursorX >= 0 && cursorX < columns) {
         HPEN pen = CreatePen(PS_SOLID, 1, RGB(220, 220, 220));
-        HGDIOBJ oldPen = SelectObject(dc, pen);
 
-        MoveToEx(dc, offsetX + cursorX * cellWidth,
-            offsetY + cursorY * cellHeight + cellHeight - 2, NULL);
+        if (pen) {
+            HGDIOBJ oldPen = SelectObject(dc, pen);
 
-        LineTo(dc, offsetX + (cursorX + 1) * cellWidth,
-            offsetY + cursorY * cellHeight + cellHeight - 2);
+            MoveToEx(dc, offsetX + cursorX * cellWidth, offsetY + cursorY * cellHeight + cellHeight - 2, NULL);
+            LineTo(dc, offsetX + (cursorX + 1) * cellWidth, offsetY + cursorY * cellHeight + cellHeight - 2);
 
-        SelectObject(dc, oldPen);
-        DeleteObject(pen);
+            if (oldPen && oldPen != HGDI_ERROR) {
+                SelectObject(dc, oldPen);
+            }
+
+            DeleteObject(pen);
+        }
     }
 
-    if (oldFont) SelectObject(dc, oldFont);
+    if (oldFont) {
+        SelectObject(dc, oldFont);
+    }
 
-    unlockScreen();
+    if (screenLockInitialized) {
+        LeaveCriticalSection(&screenLock);
+    }
 }
 
 static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -431,7 +658,9 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(hwnd, &ps);
+
         drawWindow(dc);
+
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -440,48 +669,99 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         return 1;
 
     case WM_SIZE:
-    case WM_MOVE:
     case WM_DISPLAYCHANGE:
-        InvalidateRect(hwnd, NULL, TRUE);
+        InvalidateRect(hwnd, NULL, FALSE);
         return 0;
 
     case WM_CLOSE:
-        DestroyWindow(hwnd);
+        pushKey(27);
         return 0;
 
     case WM_DESTROY:
+        if (screenLockInitialized) {
+            EnterCriticalSection(&screenLock);
+        }
+
+        for (int i = 0; i < 256; ++i) {
+            if (paletteBrushes[i]) {
+                DeleteObject(paletteBrushes[i]);
+                paletteBrushes[i] = NULL;
+            }
+        }
+
+        if (gameFont) {
+            DeleteObject(gameFont);
+            gameFont = NULL;
+        }
+
+        if (screenLockInitialized) {
+            LeaveCriticalSection(&screenLock);
+        }
+
         fullscreen = 0;
+        initialized = 0;
         mainWindow = NULL;
+
         PostQuitMessage(0);
         return 0;
 
     case WM_KEYDOWN:
         switch (wParam) {
-        case VK_UP:    pushKey(0); pushKey(72); return 0;
-        case VK_DOWN:  pushKey(0); pushKey(80); return 0;
-        case VK_LEFT:  pushKey(0); pushKey(75); return 0;
-        case VK_RIGHT: pushKey(0); pushKey(77); return 0;
-        case VK_RETURN: pushKey('\r'); return 0;
-        case VK_ESCAPE: pushKey(27); return 0;
-        case VK_BACK: pushKey(8); return 0;
-        case VK_DELETE: pushKey(127); return 0;
-        case VK_F11: guiSetFullscreen(!fullscreen); return 0;
-        default: break;
+        case VK_UP:
+            if (pushKey(0)) {
+                pushKey(72);
+            }
+            return 0;
+
+        case VK_DOWN:
+            if (pushKey(0)) {
+                pushKey(80);
+            }
+            return 0;
+
+        case VK_LEFT:
+            if (pushKey(0)) {
+                pushKey(75);
+            }
+            return 0;
+
+        case VK_RIGHT:
+            if (pushKey(0)) {
+                pushKey(77);
+            }
+            return 0;
+
+        case VK_ESCAPE:
+            pushKey(27);
+            return 0;
+
+        case VK_F11:
+            if (!(lParam & (1L << 30))) {
+                guiSetFullscreen(!fullscreen);
+            }
+            return 0;
+
+        default:
+            break;
         }
         break;
 
     case WM_IME_CHAR:
-        if (wParam >= 32 && wParam <= 0xFFFF) {
-            wchar_t ch = (wchar_t)wParam;
-            char bytes[8];
-
-            int n = WideCharToMultiByte(CP_UTF8, 0, &ch, 1, bytes, sizeof(bytes), NULL, NULL);
-
-            for (int i = 0; i < n; ++i) pushKey((unsigned char)bytes[i]);
-        }
-        return 0;
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
 
     case WM_CHAR:
+        if (wParam == '\r' || wParam == '\b' || wParam == '\t' || wParam == 0x7F) {
+            pendingHighSurrogate = 0;
+            pushKey((int)wParam);
+            return 0;
+        }
+
+        if (wParam == 0xD) {
+            pendingHighSurrogate = 0;
+            pushKey('\r');
+            return 0;
+        }
+
         if (wParam >= 0xD800 && wParam <= 0xDBFF) {
             pendingHighSurrogate = (wchar_t)wParam;
             return 0;
@@ -496,7 +776,9 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
                 int n = WideCharToMultiByte(CP_UTF8, 0, pair, 2, bytes, sizeof(bytes), NULL, NULL);
 
-                for (int i = 0; i < n; ++i) pushKey((unsigned char)bytes[i]);
+                for (int i = 0; i < n; ++i) {
+                    pushKey((unsigned char)bytes[i]);
+                }
             }
 
             return 0;
@@ -510,7 +792,9 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
             int n = WideCharToMultiByte(CP_UTF8, 0, &ch, 1, bytes, sizeof(bytes), NULL, NULL);
 
-            for (int i = 0; i < n; ++i) pushKey((unsigned char)bytes[i]);
+            for (int i = 0; i < n; ++i) {
+                pushKey((unsigned char)bytes[i]);
+            }
         }
 
         return 0;
@@ -525,13 +809,56 @@ int guiInitialize(void)
     RECT rect;
 
     HINSTANCE instance = GetModuleHandleW(NULL);
+    int fontHeight;
 
-    if (initialized) return 1;
+    if (initialized && mainWindow && IsWindow(mainWindow)) {
+        return 1;
+    }
+
+    if (mainWindow && !IsWindow(mainWindow)) {
+        mainWindow = NULL;
+    }
+
+    if (!screenLockInitialized) {
+        if (!InitializeCriticalSectionAndSpinCount(&screenLock, 0)) {
+            return 0;
+        }
+
+        screenLockInitialized = 1;
+    }
 
     SetProcessDPIAware();
 
-    InitializeCriticalSection(&screenLock);
-    screenLockInitialized = 1;
+    InterlockedExchange(&queueRead, 0);
+    InterlockedExchange(&queueWrite, 0);
+
+    EnterCriticalSection(&screenLock);
+
+    clearCells();
+
+    currentFg = 7;
+    currentBg = 0;
+    cursorVisible = 1;
+
+    escState = 0;
+    csiCount = 0;
+    csiValue = 0;
+    csiHasValue = 0;
+    csiPrivate = 0;
+
+    pendingHighSurrogate = 0;
+
+    LeaveCriticalSection(&screenLock);
+
+    fontHeight = (cellHeight * 3) / 4;
+
+    if (fontHeight < 1) {
+        fontHeight = 1;
+    }
+
+    if (!gameFont) {
+        gameFont = CreateFontW(-fontHeight, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"D2Coding");
+    }
 
     memset(&wc, 0, sizeof(wc));
 
@@ -542,18 +869,8 @@ int guiInitialize(void)
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
 
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        DeleteCriticalSection(&screenLock);
-        screenLockInitialized = 0;
         return 0;
     }
-
-    gameFont = CreateFontW(-cellHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, FIXED_PITCH | FF_DONTCARE, L"맑은 고딕");
-
-    lockScreen();
-    clearCells();
-    unlockScreen();
 
     rect.left = 0;
     rect.top = 0;
@@ -562,19 +879,9 @@ int guiInitialize(void)
 
     AdjustWindowRect(&rect, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
 
-    mainWindow = CreateWindowW(wc.lpszClassName, L"2048 Enhanced",
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top,
-        NULL, NULL, instance, NULL);
+    mainWindow = CreateWindowW(wc.lpszClassName, L"2048 Enhanced", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, NULL, NULL, instance, NULL);
 
     if (!mainWindow) {
-        if (gameFont) {
-            DeleteObject(gameFont);
-            gameFont = NULL;
-        }
-
-        DeleteCriticalSection(&screenLock);
-        screenLockInitialized = 0;
         return 0;
     }
 
@@ -582,6 +889,7 @@ int guiInitialize(void)
     UpdateWindow(mainWindow);
 
     initialized = 1;
+
     return 1;
 }
 
@@ -590,19 +898,25 @@ void guiSetFullscreen(int enabled)
     MONITORINFO monitorInfo;
     HMONITOR monitor;
 
-    DWORD style;
-    DWORD exStyle;
+    LONG_PTR previousStyle;
+    LONG_PTR previousExStyle;
 
-    if (!mainWindow) return;
+    if (!mainWindow || !IsWindow(mainWindow)) {
+        return;
+    }
 
     enabled = enabled ? 1 : 0;
 
-    if (fullscreen == enabled) return;
+    if (fullscreen == enabled) {
+        return;
+    }
 
     if (enabled) {
         savedPlacement.length = sizeof(WINDOWPLACEMENT);
 
-        if (!GetWindowPlacement(mainWindow, &savedPlacement)) return;
+        if (!GetWindowPlacement(mainWindow, &savedPlacement)) {
+            return;
+        }
 
         savedStyle = (DWORD)GetWindowLongPtrW(mainWindow, GWL_STYLE);
         savedExStyle = (DWORD)GetWindowLongPtrW(mainWindow, GWL_EXSTYLE);
@@ -612,62 +926,118 @@ void guiSetFullscreen(int enabled)
         memset(&monitorInfo, 0, sizeof(MONITORINFO));
         monitorInfo.cbSize = sizeof(MONITORINFO);
 
-        if (!GetMonitorInfoW(monitor, &monitorInfo)) return;
+        if (!GetMonitorInfoW(monitor, &monitorInfo)) {
+            return;
+        }
 
-        style = WS_POPUP | WS_VISIBLE;
+        SetLastError(ERROR_SUCCESS);
+        previousStyle = SetWindowLongPtrW(mainWindow, GWL_STYLE, WS_POPUP | WS_VISIBLE);
 
-        exStyle = savedExStyle & ~(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE |
-            WS_EX_CLIENTEDGE | WS_EX_STATICEDGE);
+        if (previousStyle == 0 && GetLastError() != ERROR_SUCCESS) {
+            return;
+        }
 
-        SetWindowLongPtrW(mainWindow, GWL_STYLE, (LONG_PTR)style);
-        SetWindowLongPtrW(mainWindow, GWL_EXSTYLE, (LONG_PTR)exStyle);
+        SetLastError(ERROR_SUCCESS);
+        previousExStyle = SetWindowLongPtrW(mainWindow, GWL_EXSTYLE, savedExStyle & ~(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE));
+
+        if (previousExStyle == 0 && GetLastError() != ERROR_SUCCESS) {
+            SetWindowLongPtrW(mainWindow, GWL_STYLE, savedStyle);
+            return;
+        }
+
+        if (!SetWindowPos(mainWindow, HWND_TOP, monitorInfo.rcMonitor.left, monitorInfo.rcMonitor.top, monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left, monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW)) {
+            SetWindowLongPtrW(mainWindow, GWL_STYLE, savedStyle);
+            SetWindowLongPtrW(mainWindow, GWL_EXSTYLE, savedExStyle);
+            SetWindowPlacement(mainWindow, &savedPlacement);
+            SetWindowPos(mainWindow, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+            return;
+        }
 
         fullscreen = 1;
-
-        SetWindowPos(mainWindow, HWND_TOP,
-            monitorInfo.rcMonitor.left, monitorInfo.rcMonitor.top,
-            monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left,
-            monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top,
-            SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
     }
     else {
-        SetWindowLongPtrW(mainWindow, GWL_STYLE, (LONG_PTR)savedStyle);
-        SetWindowLongPtrW(mainWindow, GWL_EXSTYLE, (LONG_PTR)savedExStyle);
+        SetLastError(ERROR_SUCCESS);
+        previousStyle = SetWindowLongPtrW(mainWindow, GWL_STYLE, savedStyle);
+
+        if (previousStyle == 0 && GetLastError() != ERROR_SUCCESS) {
+            return;
+        }
+
+        SetLastError(ERROR_SUCCESS);
+        previousExStyle = SetWindowLongPtrW(mainWindow, GWL_EXSTYLE, savedExStyle);
+
+        if (previousExStyle == 0 && GetLastError() != ERROR_SUCCESS) {
+            return;
+        }
 
         savedPlacement.length = sizeof(WINDOWPLACEMENT);
-        SetWindowPlacement(mainWindow, &savedPlacement);
 
-        SetWindowPos(mainWindow, NULL, 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER |
-            SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        if (!SetWindowPlacement(mainWindow, &savedPlacement)) {
+            return;
+        }
+
+        if (!SetWindowPos(mainWindow, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW)) {
+            return;
+        }
 
         fullscreen = 0;
     }
 
-    InvalidateRect(mainWindow, NULL, TRUE);
+    InvalidateRect(mainWindow, NULL, FALSE);
     UpdateWindow(mainWindow);
 }
-
-int guiIsFullscreen(void) { return fullscreen; }
 
 void guiSetScreenSize(int cols, int rowCount, int cw, int ch)
 {
     RECT rect;
     DWORD style;
     HFONT newFont;
+    HFONT oldFont;
+    int fontHeight;
 
-    if (cols < 40) cols = 40;
-    if (cols > GUI_MAX_COLS) cols = GUI_MAX_COLS;
-    if (rowCount < 18) rowCount = 18;
-    if (rowCount > GUI_MAX_ROWS) rowCount = GUI_MAX_ROWS;
-    if (cw < 1) cw = 1;
-    if (ch < 1) ch = 1;
+    if (cols < 40) {
+        cols = 40;
+    }
 
-    newFont = CreateFontW(-ch, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, FIXED_PITCH | FF_DONTCARE, L"맑은 고딕");
+    if (cols > GUI_MAX_COLS) {
+        cols = GUI_MAX_COLS;
+    }
 
-    lockScreen();
+    if (rowCount < 18) {
+        rowCount = 18;
+    }
+
+    if (rowCount > GUI_MAX_ROWS) {
+        rowCount = GUI_MAX_ROWS;
+    }
+
+    if (cw < 1) {
+        cw = 1;
+    }
+
+    if (cw > 128) {
+        cw = 128;
+    }
+
+    if (ch < 1) {
+        ch = 1;
+    }
+
+    if (ch > 128) {
+        ch = 128;
+    }
+
+    fontHeight = (ch * 3) / 4;
+
+    if (fontHeight < 1) {
+        fontHeight = 1;
+    }
+
+    newFont = CreateFontW(-fontHeight, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"D2Coding");
+
+    if (screenLockInitialized) {
+        EnterCriticalSection(&screenLock);
+    }
 
     columns = cols;
     rows = rowCount;
@@ -675,13 +1045,19 @@ void guiSetScreenSize(int cols, int rowCount, int cw, int ch)
     cellHeight = ch;
 
     if (newFont) {
-        HFONT oldFont = gameFont;
+        oldFont = gameFont;
         gameFont = newFont;
-        if (oldFont) DeleteObject(oldFont);
+
+        if (oldFont) {
+            DeleteObject(oldFont);
+        }
     }
 
     clearCells();
-    unlockScreen();
+
+    if (screenLockInitialized) {
+        LeaveCriticalSection(&screenLock);
+    }
 
     if (mainWindow && !fullscreen) {
         style = (DWORD)GetWindowLongPtrW(mainWindow, GWL_STYLE);
@@ -693,70 +1069,116 @@ void guiSetScreenSize(int cols, int rowCount, int cw, int ch)
 
         AdjustWindowRect(&rect, style, FALSE);
 
-        SetWindowPos(mainWindow, NULL, 0, 0, rect.right - rect.left, rect.bottom - rect.top,
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(mainWindow, NULL, 0, 0, rect.right - rect.left, rect.bottom - rect.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
     if (mainWindow) {
-        InvalidateRect(mainWindow, NULL, TRUE);
+        InvalidateRect(mainWindow, NULL, FALSE);
         UpdateWindow(mainWindow);
     }
 }
 
 void guiClear(void)
 {
-    lockScreen();
-    clearCells();
-    unlockScreen();
+    if (screenLockInitialized) {
+        EnterCriticalSection(&screenLock);
+    }
 
-    if (mainWindow) InvalidateRect(mainWindow, NULL, FALSE);
+    clearCells();
+
+    if (screenLockInitialized) {
+        LeaveCriticalSection(&screenLock);
+    }
+
+    if (mainWindow) {
+        InvalidateRect(mainWindow, NULL, FALSE);
+    }
 }
 
 void guiMoveCursor(int x, int y)
 {
-    lockScreen();
+    if (screenLockInitialized) {
+        EnterCriticalSection(&screenLock);
+    }
 
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
-    if (x >= columns) x = columns - 1;
-    if (y >= rows) y = rows - 1;
+    if (x < 0) {
+        x = 0;
+    }
+
+    if (y < 0) {
+        y = 0;
+    }
+
+    if (x >= columns) {
+        x = columns - 1;
+    }
+
+    if (y >= rows) {
+        y = rows - 1;
+    }
 
     cursorX = x;
     cursorY = y;
 
-    unlockScreen();
+    if (screenLockInitialized) {
+        LeaveCriticalSection(&screenLock);
+    }
 
-    if (mainWindow) InvalidateRect(mainWindow, NULL, FALSE);
+    if (mainWindow) {
+        InvalidateRect(mainWindow, NULL, FALSE);
+    }
 }
 
 void guiSetCursorVisible(int visible)
 {
-    lockScreen();
+    if (screenLockInitialized) {
+        EnterCriticalSection(&screenLock);
+    }
+
     cursorVisible = visible ? 1 : 0;
-    unlockScreen();
 
-    if (mainWindow) InvalidateRect(mainWindow, NULL, FALSE);
+    if (screenLockInitialized) {
+        LeaveCriticalSection(&screenLock);
+    }
+
+    if (mainWindow) {
+        InvalidateRect(mainWindow, NULL, FALSE);
+    }
 }
-
-void guiWriteWide(const wchar_t* text) { feedWide(text); }
 
 void guiWriteBytes(const char* text, size_t length)
 {
     int needed;
+    int converted;
     wchar_t* wide;
 
-    if (!text || !length) return;
+    if (!text || !length || length > INT_MAX) {
+        return;
+    }
 
     needed = MultiByteToWideChar(CP_UTF8, 0, text, (int)length, NULL, 0);
-    if (needed <= 0) return;
 
-    wide = (wchar_t*)malloc((needed + 1) * sizeof(wchar_t));
-    if (!wide) return;
+    if (needed <= 0 || (size_t)needed >= (size_t)-1 / sizeof(wchar_t)) {
+        return;
+    }
 
-    MultiByteToWideChar(CP_UTF8, 0, text, (int)length, wide, needed);
+    wide = (wchar_t*)malloc(((size_t)needed + 1) * sizeof(wchar_t));
+
+    if (!wide) {
+        return;
+    }
+
+    converted = MultiByteToWideChar(CP_UTF8, 0, text, (int)length, wide, needed);
+
+    if (converted != needed) {
+        free(wide);
+        return;
+    }
+
     wide[needed] = 0;
 
     feedWide(wide);
+
     free(wide);
 }
 
@@ -764,38 +1186,65 @@ int guiPrintf(const char* format, ...)
 {
     va_list args;
     int needed;
+    int written;
     char* buffer;
+
+    if (!format) {
+        return -1;
+    }
 
     va_start(args, format);
     needed = _vscprintf(format, args);
     va_end(args);
 
-    if (needed < 0) return needed;
+    if (needed < 0) {
+        return needed;
+    }
 
     buffer = (char*)malloc((size_t)needed + 1);
-    if (!buffer) return -1;
+
+    if (!buffer) {
+        return -1;
+    }
 
     va_start(args, format);
-    vsnprintf_s(buffer, (size_t)needed + 1, _TRUNCATE, format, args);
+    written = vsnprintf_s(buffer, (size_t)needed + 1, _TRUNCATE, format, args);
     va_end(args);
 
-    guiWriteBytes(buffer, (size_t)needed);
+    if (written < 0) {
+        free(buffer);
+        return -1;
+    }
+
+    guiWriteBytes(buffer, (size_t)written);
+
     free(buffer);
 
-    return needed;
+    return written;
 }
 
 int guiGetch(void)
 {
     MSG msg;
     int key;
+    BOOL result;
 
     for (;;) {
         key = popKey();
 
-        if (key >= 0) return key;
-        if (!mainWindow) return 27;
-        if (GetMessageW(&msg, NULL, 0, 0) <= 0) return 27;
+        if (key >= 0) {
+            return key;
+        }
+
+        if (!mainWindow || !IsWindow(mainWindow)) {
+            return 27;
+        }
+
+        result = GetMessageW(&msg, NULL, 0, 0);
+
+        if (result <= 0) {
+            return 27;
+        }
 
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
@@ -806,28 +1255,21 @@ int guiKeyAvailable(void)
 {
     MSG msg;
 
-    if (!mainWindow) return 0;
+    if (!mainWindow || !IsWindow(mainWindow)) {
+        return InterlockedCompareExchange(&queueWrite, 0, 0) != InterlockedCompareExchange(&queueRead, 0, 0);
+    }
 
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         if (msg.message == WM_QUIT) {
             pushKey(27);
-            continue;
+            break;
         }
 
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
 
-    return InterlockedCompareExchange(&queueWrite, 0, 0) !=
-        InterlockedCompareExchange(&queueRead, 0, 0);
-}
-
-int guiGetColumns(void) { return columns; }
-int guiGetRows(void) { return rows; }
-
-void guiSystem(const char* command)
-{
-    if (command && strcmp(command, "cls") == 0) guiClear();
+    return InterlockedCompareExchange(&queueWrite, 0, 0) != InterlockedCompareExchange(&queueRead, 0, 0);
 }
 
 static LRESULT CALLBACK promptProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -836,22 +1278,29 @@ static LRESULT CALLBACK promptProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CREATE: {
         CREATESTRUCTW* cs = (CREATESTRUCTW*)lp;
         PromptState* st = (PromptState*)cs->lpCreateParams;
+        HWND confirmButton;
+        HWND cancelButton;
+
+        if (!st) {
+            return -1;
+        }
 
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
 
-        st->edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
-            16, 42, 320, 26, hwnd, (HMENU)(INT_PTR)101, cs->hInstance, NULL);
+        st->edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 16, 42, 320, 26, hwnd, (HMENU)(INT_PTR)101, cs->hInstance, NULL);
 
-        CreateWindowW(L"BUTTON", L"확인",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-            190, 82, 68, 28, hwnd, (HMENU)(INT_PTR)IDOK, cs->hInstance, NULL);
+        confirmButton = CreateWindowW(L"BUTTON", L"확인", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 190, 82, 68, 28, hwnd, (HMENU)(INT_PTR)IDOK, cs->hInstance, NULL);
 
-        CreateWindowW(L"BUTTON", L"취소",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-            268, 82, 68, 28, hwnd, (HMENU)(INT_PTR)IDCANCEL, cs->hInstance, NULL);
+        cancelButton = CreateWindowW(L"BUTTON", L"취소", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 268, 82, 68, 28, hwnd, (HMENU)(INT_PTR)IDCANCEL, cs->hInstance, NULL);
+
+        if (!st->edit || !confirmButton || !cancelButton) {
+            return -1;
+        }
+
+        SendMessageW(st->edit, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
 
         SetFocus(st->edit);
+
         return 0;
     }
 
@@ -871,14 +1320,23 @@ static LRESULT CALLBACK promptProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL) {
             PromptState* st = (PromptState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
 
+            if (!st) {
+                return 0;
+            }
+
             st->accepted = LOWORD(wp) == IDOK;
 
-            if (st->accepted) {
-                GetWindowTextW(st->edit, st->output, (int)st->capacity);
+            if (st->accepted && st->edit && IsWindow(st->edit)) {
+                int capacity = st->capacity > INT_MAX ? INT_MAX : (int)st->capacity;
+
+                GetWindowTextW(st->edit, st->output, capacity);
+                st->output[st->capacity - 1] = 0;
             }
 
             st->done = 1;
+
             DestroyWindow(hwnd);
+
             return 0;
         }
         break;
@@ -886,10 +1344,24 @@ static LRESULT CALLBACK promptProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CLOSE: {
         PromptState* st = (PromptState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
 
-        st->done = 1;
-        st->accepted = 0;
+        if (st) {
+            st->done = 1;
+            st->accepted = 0;
+        }
 
         DestroyWindow(hwnd);
+
+        return 0;
+    }
+
+    case WM_DESTROY: {
+        PromptState* st = (PromptState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+
+        if (st && !st->done) {
+            st->done = 1;
+            st->accepted = 0;
+        }
+
         return 0;
     }
     }
@@ -906,7 +1378,14 @@ int guiPromptText(const wchar_t* prompt, wchar_t* buffer, size_t capacity)
     RECT r = { 0, 0, 360, 145 };
     HINSTANCE inst = GetModuleHandleW(NULL);
 
-    if (!buffer || capacity == 0 || !mainWindow) return 0;
+    PromptState state;
+    int messageResult;
+    int quitReceived = 0;
+    int quitCode = 0;
+
+    if (!buffer || capacity == 0 || !mainWindow || !IsWindow(mainWindow)) {
+        return 0;
+    }
 
     memset(&wc, 0, sizeof(wc));
 
@@ -914,38 +1393,68 @@ int guiPromptText(const wchar_t* prompt, wchar_t* buffer, size_t capacity)
     wc.hInstance = inst;
     wc.lpszClassName = L"2048EnhancedPrompt";
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
 
-    RegisterClassW(&wc);
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return 0;
+    }
 
-    memset(&promptState, 0, sizeof(promptState));
+    memset(&state, 0, sizeof(state));
 
-    promptState.output = buffer;
-    promptState.capacity = capacity;
+    state.output = buffer;
+    state.capacity = capacity;
+
     buffer[0] = 0;
 
     AdjustWindowRect(&r, WS_CAPTION | WS_SYSMENU, FALSE);
 
-    dlg = CreateWindowW(wc.lpszClassName, prompt ? prompt : L"입력",
-        WS_CAPTION | WS_SYSMENU,
-        CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
-        mainWindow, NULL, inst, &promptState);
+    dlg = CreateWindowW(wc.lpszClassName, prompt ? prompt : L"입력", WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, mainWindow, NULL, inst, &state);
 
-    if (!dlg) return 0;
+    if (!dlg) {
+        return 0;
+    }
 
     EnableWindow(mainWindow, FALSE);
 
     ShowWindow(dlg, SW_SHOW);
     UpdateWindow(dlg);
 
-    while (!promptState.done && GetMessageW(&msg, NULL, 0, 0) > 0) {
+    while (!state.done) {
+        messageResult = (int)GetMessageW(&msg, NULL, 0, 0);
+
+        if (messageResult == -1) {
+            break;
+        }
+
+        if (messageResult == 0) {
+            quitReceived = 1;
+            quitCode = (int)msg.wParam;
+            break;
+        }
+
         if (!IsDialogMessageW(dlg, &msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
 
-    EnableWindow(mainWindow, TRUE);
-    SetForegroundWindow(mainWindow);
+    if (!state.done) {
+        state.done = 1;
+        state.accepted = 0;
+    }
 
-    return promptState.accepted;
+    if (IsWindow(dlg)) {
+        DestroyWindow(dlg);
+    }
+
+    if (mainWindow && IsWindow(mainWindow)) {
+        EnableWindow(mainWindow, TRUE);
+        SetForegroundWindow(mainWindow);
+    }
+
+    if (quitReceived) {
+        PostQuitMessage(quitCode);
+    }
+
+    return state.accepted;
 }

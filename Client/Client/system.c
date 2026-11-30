@@ -1,5 +1,4 @@
-﻿
-#ifndef _WIN32_WINNT
+﻿#ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0600
 #endif
 
@@ -64,14 +63,67 @@ static GameSettings settings = {
 
 static HighRecords records = { 0 };
 
+static bool parseCsvUnsignedFields(const char* line, unsigned long long* values, size_t count)
+{
+    const char* cursor = line;
+    char* end;
+    size_t i;
+
+    if (line == NULL || values == NULL || count == 0) {
+        return false;
+    }
+
+    for (i = 0; i < count; i++) {
+        while (*cursor == ' ' || *cursor == '\t') {
+            cursor++;
+        }
+
+        if (*cursor < '0' || *cursor > '9') {
+            return false;
+        }
+
+        errno = 0;
+        values[i] = strtoull(cursor, &end, 10);
+
+        if (errno == ERANGE || end == cursor) {
+            return false;
+        }
+
+        cursor = end;
+
+        while (*cursor == ' ' || *cursor == '\t') {
+            cursor++;
+        }
+
+        if (i + 1 < count) {
+            if (*cursor != ',') {
+                return false;
+            }
+
+            cursor++;
+        }
+    }
+
+    while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n') {
+        cursor++;
+    }
+
+    return *cursor == '\0';
+}
+
 static void saveSettings(void)
 {
     FILE* file = NULL;
 
-    if (fopen_s(&file, SETTINGS_FILE, "w") != 0 || file == NULL) return;
+    if (fopen_s(&file, SETTINGS_FILE, "w") != 0 || file == NULL) {
+        return;
+    }
 
-    fprintf(file, "version,screenSize,colorTheme\n");
-    fprintf(file, "%u,%u,%u\n", SETTINGS_VERSION, settings.screenSize, settings.colorTheme);
+    if (fprintf(file, "version,screenSize,colorTheme\n") < 0 ||
+        fprintf(file, "%u,%u,%u\n", SETTINGS_VERSION, settings.screenSize, settings.colorTheme) < 0) {
+        fclose(file);
+        return;
+    }
 
     fclose(file);
 }
@@ -80,12 +132,16 @@ static void loadSettings(void)
 {
     FILE* file = NULL;
     char header[128], line[128];
-    unsigned int version, screenSize, colorTheme;
+    unsigned long long values[3];
 
-    if (fopen_s(&file, SETTINGS_FILE, "r") != 0 || file == NULL) return;
+    if (fopen_s(&file, SETTINGS_FILE, "r") != 0 || file == NULL) {
+        return;
+    }
 
     if (fgets(header, sizeof(header), file) == NULL ||
-        fgets(line, sizeof(line), file) == NULL) {
+        fgets(line, sizeof(line), file) == NULL ||
+        (strchr(header, '\n') == NULL && !feof(file)) ||
+        (strchr(line, '\n') == NULL && !feof(file))) {
         fclose(file);
         return;
     }
@@ -93,25 +149,29 @@ static void loadSettings(void)
     header[strcspn(header, "\r\n")] = '\0';
 
     if (strcmp(header, "version,screenSize,colorTheme") != 0 ||
-        sscanf_s(line, "%u,%u,%u", &version, &screenSize, &colorTheme) != 3 ||
-        version != SETTINGS_VERSION ||
-        screenSize > SCREEN_SIZE_FULLSCREEN ||
-        colorTheme > COLOR_THEME_DEFAULT) {
+        !parseCsvUnsignedFields(line, values, 3) ||
+        values[0] != SETTINGS_VERSION ||
+        values[1] > SCREEN_SIZE_FULLSCREEN ||
+        values[2] > COLOR_THEME_DEFAULT) {
         fclose(file);
         return;
     }
 
-    fclose(file);
+    if (fclose(file) != 0) {
+        return;
+    }
 
-    settings.screenSize = (uint8_t)screenSize;
-    settings.colorTheme = (uint8_t)colorTheme;
+    settings.screenSize = (uint8_t)values[1];
+    settings.colorTheme = (uint8_t)values[2];
 }
 
 static void saveRecords(void)
 {
     FILE* file = NULL;
 
-    if (fopen_s(&file, RECORDS_FILE, "w") != 0 || file == NULL) return;
+    if (fopen_s(&file, RECORDS_FILE, "w") != 0 || file == NULL) {
+        return;
+    }
 
     if (fprintf(file, "version,score2048,score4096,infiniteScore,infiniteMaxTile\n") < 0 ||
         fprintf(file, "%u,%llu,%llu,%llu,%u\n",
@@ -131,13 +191,16 @@ static void loadRecords(void)
 {
     FILE* file = NULL;
     char header[256], line[256];
-    unsigned int version, maxTile;
-    unsigned long long score2048, score4096, infiniteScore;
+    unsigned long long values[5];
 
-    if (fopen_s(&file, RECORDS_FILE, "r") != 0 || file == NULL) return;
+    if (fopen_s(&file, RECORDS_FILE, "r") != 0 || file == NULL) {
+        return;
+    }
 
     if (fgets(header, sizeof(header), file) == NULL ||
-        fgets(line, sizeof(line), file) == NULL) {
+        fgets(line, sizeof(line), file) == NULL ||
+        (strchr(header, '\n') == NULL && !feof(file)) ||
+        (strchr(line, '\n') == NULL && !feof(file))) {
         fclose(file);
         return;
     }
@@ -145,20 +208,21 @@ static void loadRecords(void)
     header[strcspn(header, "\r\n")] = '\0';
 
     if (strcmp(header, "version,score2048,score4096,infiniteScore,infiniteMaxTile") != 0 ||
-        sscanf_s(line, "%u,%llu,%llu,%llu,%u",
-            &version, &score2048, &score4096, &infiniteScore, &maxTile) != 5 ||
-        version != RECORDS_VERSION ||
-        maxTile > 63) {
+        !parseCsvUnsignedFields(line, values, 5) ||
+        values[0] != RECORDS_VERSION ||
+        values[4] > 63) {
         fclose(file);
         return;
     }
 
-    fclose(file);
+    if (fclose(file) != 0) {
+        return;
+    }
 
-    records.score2048 = (uint64_t)score2048;
-    records.score4096 = (uint64_t)score4096;
-    records.infiniteScore = (uint64_t)infiniteScore;
-    records.infiniteMaxTile = (uint8_t)maxTile;
+    records.score2048 = (uint64_t)values[1];
+    records.score4096 = (uint64_t)values[2];
+    records.infiniteScore = (uint64_t)values[3];
+    records.infiniteMaxTile = (uint8_t)values[4];
 }
 
 static void resizeConsole(void)
@@ -193,7 +257,9 @@ static void resizeConsole(void)
     guiSetFullscreen(0);
     guiSetScreenSize(targetWidth, targetHeight, fontWidth, fontHeight);
 
-    if (settings.screenSize == SCREEN_SIZE_FULLSCREEN) guiSetFullscreen(1);
+    if (settings.screenSize == SCREEN_SIZE_FULLSCREEN) {
+        guiSetFullscreen(1);
+    }
 }
 
 void loadSystemData(void)
@@ -204,6 +270,7 @@ void loadSystemData(void)
 
     loadSettings();
     loadRecords();
+
     resizeConsole();
 }
 
@@ -241,18 +308,32 @@ void getTileColors(uint8_t value, uint8_t* foreground, uint8_t* background)
     static const uint8_t defaultForeground[] = {
         255, 255, 255, 0, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0
     };
-    static const uint8_t rainbowBackground[] = { 196, 208, 226, 46, 21, 93, 129 };
-    static const uint8_t rainbowForeground[] = { 255, 0, 0, 0, 255, 255, 255 };
-    static const uint8_t grayscaleBackground[] = { 232, 236, 240, 248, 255 };
-    static const uint8_t grayscaleForeground[] = { 255, 255, 255, 0, 0 };
-    static const uint8_t oceanBackground[] = { 153, 117, 39, 25, 17 };
-    static const uint8_t oceanForeground[] = { 17, 17, 255, 255, 255 };
+    static const uint8_t rainbowBackground[] = {
+        196, 208, 226, 46, 21, 93, 129
+    };
+    static const uint8_t rainbowForeground[] = {
+        255, 0, 0, 0, 255, 255, 255
+    };
+    static const uint8_t grayscaleBackground[] = {
+        232, 236, 240, 248, 255
+    };
+    static const uint8_t grayscaleForeground[] = {
+        255, 255, 255, 0, 0
+    };
+    static const uint8_t oceanBackground[] = {
+        153, 117, 39, 25, 17
+    };
+    static const uint8_t oceanForeground[] = {
+        17, 17, 255, 255, 255
+    };
 
     const uint8_t* backgrounds;
     const uint8_t* foregrounds;
     size_t count, index;
 
-    if (foreground == NULL || background == NULL) return;
+    if (foreground == NULL || background == NULL) {
+        return;
+    }
 
     switch (settings.colorTheme) {
     case COLOR_THEME_DEFAULT:
@@ -266,11 +347,13 @@ void getTileColors(uint8_t value, uint8_t* foreground, uint8_t* background)
         backgrounds = grayscaleBackground;
         foregrounds = grayscaleForeground;
         count = sizeof(grayscaleBackground) / sizeof(grayscaleBackground[0]);
+
         if (value == 0) {
             *foreground = 255;
             *background = 236;
             return;
         }
+
         index = (size_t)value - 1;
         break;
 
@@ -278,11 +361,13 @@ void getTileColors(uint8_t value, uint8_t* foreground, uint8_t* background)
         backgrounds = oceanBackground;
         foregrounds = oceanForeground;
         count = sizeof(oceanBackground) / sizeof(oceanBackground[0]);
+
         if (value == 0) {
             *foreground = 255;
             *background = 236;
             return;
         }
+
         index = (size_t)value - 1;
         break;
 
@@ -291,16 +376,20 @@ void getTileColors(uint8_t value, uint8_t* foreground, uint8_t* background)
         backgrounds = rainbowBackground;
         foregrounds = rainbowForeground;
         count = sizeof(rainbowBackground) / sizeof(rainbowBackground[0]);
+
         if (value == 0) {
             *foreground = 255;
             *background = 236;
             return;
         }
+
         index = (size_t)value - 1;
         break;
     }
 
-    if (index >= count) index = count - 1;
+    if (index >= count) {
+        index = count - 1;
+    }
 
     *foreground = foregrounds[index];
     *background = backgrounds[index];
@@ -312,26 +401,40 @@ static void changeSettings(int selected, int direction)
 
     if (selected == 0) {
         value = (int)settings.screenSize + direction;
-        if (value < SCREEN_SIZE_SMALL) value = SCREEN_SIZE_FULLSCREEN;
-        if (value > SCREEN_SIZE_FULLSCREEN) value = SCREEN_SIZE_SMALL;
+
+        if (value < SCREEN_SIZE_SMALL) {
+            value = SCREEN_SIZE_FULLSCREEN;
+        }
+
+        if (value > SCREEN_SIZE_FULLSCREEN) {
+            value = SCREEN_SIZE_SMALL;
+        }
 
         settings.screenSize = (uint8_t)value;
+
         saveSettings();
         resizeConsole();
     }
     else if (selected == 1) {
         value = (int)settings.colorTheme + direction;
-        if (value < COLOR_THEME_RAINBOW) value = COLOR_THEME_DEFAULT;
-        if (value > COLOR_THEME_DEFAULT) value = COLOR_THEME_RAINBOW;
+
+        if (value < COLOR_THEME_RAINBOW) {
+            value = COLOR_THEME_DEFAULT;
+        }
+
+        if (value > COLOR_THEME_DEFAULT) {
+            value = COLOR_THEME_RAINBOW;
+        }
 
         settings.colorTheme = (uint8_t)value;
+
         saveSettings();
     }
 }
 
 static bool confirmReset(void)
 {
-    guiSystem("cls");
+    guiClear();
 
     printWideText(L"게임 데이터 초기화\n\n");
     printWideText(L"모든 게임 저장 파일과 최고 기록이 삭제됩니다.\n");
@@ -343,6 +446,7 @@ static bool confirmReset(void)
         case 'y':
         case 'Y':
             return true;
+
         case 'n':
         case 'N':
         case 27:
@@ -361,34 +465,68 @@ static bool resetGameData(void)
     };
 
     bool success = true;
+    bool recordsFileRemoved = false;
+    int i;
 
-    for (int i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++) {
         errno = 0;
-        if (remove(saveFiles[i]) != 0 && errno != ENOENT) success = false;
+
+        if (remove(saveFiles[i]) == 0) {
+            if (i == 3) {
+                recordsFileRemoved = true;
+            }
+        }
+        else if (errno == ENOENT) {
+            if (i == 3) {
+                recordsFileRemoved = true;
+            }
+        }
+        else {
+            success = false;
+        }
     }
 
-    memset(&records, 0, sizeof(records));
+    if (recordsFileRemoved) {
+        memset(&records, 0, sizeof(records));
+    }
+    else {
+        loadRecords();
+    }
+
     return success;
 }
 
 static void drawSettingsMenu(int selected)
 {
-    const wchar_t* screenNames[] = { L"작게", L"보통", L"크게", L"전체화면" };
-    const wchar_t* themeNames[] = { L"무지개", L"흑백", L"바다색", L"기본" };
+    const wchar_t* screenNames[] = {
+        L"작게", L"보통", L"크게", L"전체화면"
+    };
+
+    const wchar_t* themeNames[] = {
+        L"무지개", L"흑백", L"바다색", L"기본"
+    };
 
     int width, height;
     int x, y, titleX;
 
-    guiSystem("cls");
+    guiClear();
     getConsoleSize(&width, &height);
 
     x = (width - 28) / 2;
     y = (height - 11) / 2;
     titleX = (width - 12) / 2;
 
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
-    if (titleX < 0) titleX = 0;
+    if (x < 0) {
+        x = 0;
+    }
+
+    if (y < 0) {
+        y = 0;
+    }
+
+    if (titleX < 0) {
+        titleX = 0;
+    }
 
     MoveCursor(titleX, y);
     printWideText(L"게임 환경 설정");
@@ -432,17 +570,29 @@ void showSettingsMenu(void)
 
         switch (key) {
         case 65:
-            if (selected > 0) selected--;
+            if (selected > 0) {
+                selected--;
+            }
             break;
+
         case 66:
-            if (selected < 3) selected++;
+            if (selected < 3) {
+                selected++;
+            }
             break;
+
         case 67:
-            if (selected < 2) changeSettings(selected, 1);
+            if (selected < 2) {
+                changeSettings(selected, 1);
+            }
             break;
+
         case 68:
-            if (selected < 2) changeSettings(selected, -1);
+            if (selected < 2) {
+                changeSettings(selected, -1);
+            }
             break;
+
         case '\r':
             if (selected == 3) {
                 saveSettings();
@@ -453,13 +603,17 @@ void showSettingsMenu(void)
                 if (confirmReset()) {
                     bool success = resetGameData();
 
-                    guiSystem("cls");
+                    guiClear();
+
                     printWideText(success
                         ? L"게임 데이터가 초기화되었습니다.\n\n"
                         : L"일부 파일을 초기화하지 못했습니다.\n\n");
+
                     printWideText(L"아무 키나 누르면 돌아갑니다.");
+
                     readKey();
                 }
+
                 break;
             }
 
@@ -469,23 +623,21 @@ void showSettingsMenu(void)
     }
 }
 
-static uint64_t getTileValue(uint8_t exponent)
-{
-    if (exponent == 0) return 0;
-    if (exponent >= 64) return UINT64_MAX;
-    return (uint64_t)1 << exponent;
-}
-
 void updateHighRecords(int mode, uint64_t score, const uint8_t board[SIZE][SIZE])
 {
     uint8_t maxTile = 0;
     bool changed = false;
+    int x, y;
 
-    if (board == NULL) return;
+    if (board == NULL) {
+        return;
+    }
 
-    for (int x = 0; x < SIZE; x++) {
-        for (int y = 0; y < SIZE; y++) {
-            if (board[x][y] > maxTile) maxTile = board[x][y];
+    for (x = 0; x < SIZE; x++) {
+        for (y = 0; y < SIZE; y++) {
+            if (board[x][y] > maxTile) {
+                maxTile = board[x][y];
+            }
         }
     }
 
@@ -509,21 +661,28 @@ void updateHighRecords(int mode, uint64_t score, const uint8_t board[SIZE][SIZE]
             records.infiniteScore = score;
             changed = true;
         }
+
         if (maxTile > records.infiniteMaxTile) {
             records.infiniteMaxTile = maxTile;
             changed = true;
         }
         break;
+
+    default:
+        return;
     }
 
-    if (changed) saveRecords();
+    if (changed) {
+        saveRecords();
+    }
 }
 
 void showHighRecords(void)
 {
     wchar_t line[160];
+    uint64_t maxTile;
 
-    guiSystem("cls");
+    guiClear();
     printWideText(L"최고 기록\n\n");
 
     swprintf_s(line, 160, L"2048 최고 점수 : %llu\n", (unsigned long long)records.score2048);
@@ -535,11 +694,13 @@ void showHighRecords(void)
     swprintf_s(line, 160, L"무한 모드 최고 점수 : %llu\n", (unsigned long long)records.infiniteScore);
     printWideText(line);
 
-    swprintf_s(line, 160, L"무한 모드 최고 타일 : %llu\n\n",
-        (unsigned long long)getTileValue(records.infiniteMaxTile));
+    maxTile = records.infiniteMaxTile == 0 ? 0 : (uint64_t)1 << records.infiniteMaxTile;
+
+    swprintf_s(line, 160, L"무한 모드 최고 타일 : %llu\n\n", (unsigned long long)maxTile);
     printWideText(line);
 
     printWideText(L"아무 키나 누르면 돌아갑니다.");
+
     readKey();
 }
 
@@ -550,25 +711,34 @@ void MoveCursor(int x, int y)
 
 void printWideText(const wchar_t* text)
 {
-    if (text != NULL) guiWriteWide(text);
-}
-
-static int getKeyCode(void)
-{
-    int key = guiGetch();
-    return key == 0 ? 256 + guiGetch() : key;
+    if (text != NULL) {
+        feedWide(text);
+    }
 }
 
 int readKey(void)
 {
-    int key = getKeyCode();
+    int key = guiGetch();
+
+    if (key == 0) {
+        key = 256 + guiGetch();
+    }
 
     switch (key) {
-    case 256 + 75: return 68;
-    case 256 + 77: return 67;
-    case 256 + 72: return 65;
-    case 256 + 80: return 66;
-    default: return key;
+    case 256 + 75:
+        return 68;
+
+    case 256 + 77:
+        return 67;
+
+    case 256 + 72:
+        return 65;
+
+    case 256 + 80:
+        return 66;
+
+    default:
+        return key;
     }
 }
 
@@ -577,10 +747,13 @@ int ControlKey(void)
     switch (readKey()) {
     case 65:
         return UP;
+
     case 66:
         return DOWN;
+
     case '\r':
         return ENTER;
+
     default:
         return 0;
     }
@@ -591,10 +764,13 @@ static const char* getSaveFileName(int mode)
     switch (mode) {
     case 0:
         return "save_2048.csv";
+
     case 1:
         return "save_4096.csv";
+
     case 2:
         return "save_infinite.csv";
+
     default:
         return NULL;
     }
@@ -605,10 +781,13 @@ static const wchar_t* getModeName(int mode)
     switch (mode) {
     case 0:
         return L"2048";
+
     case 1:
         return L"4096";
+
     case 2:
         return L"무한";
+
     default:
         return L"알 수 없음";
     }
@@ -616,18 +795,40 @@ static const wchar_t* getModeName(int mode)
 
 void getConsoleSize(int* width, int* height)
 {
-    if (width != NULL) *width = guiGetColumns();
-    if (height != NULL) *height = guiGetRows();
-}
+    int columns;
+    int rows;
 
-static void showPauseSettings(void)
-{
-    showSettingsMenu();
+    switch (settings.screenSize) {
+    case SCREEN_SIZE_SMALL:
+        columns = 80;
+        rows = 25;
+        break;
+
+    case SCREEN_SIZE_LARGE:
+    case SCREEN_SIZE_FULLSCREEN:
+        columns = 120;
+        rows = 40;
+        break;
+
+    case SCREEN_SIZE_NORMAL:
+    default:
+        columns = 100;
+        rows = 32;
+        break;
+    }
+
+    if (width != NULL) {
+        *width = columns;
+    }
+
+    if (height != NULL) {
+        *height = rows;
+    }
 }
 
 static bool confirmSave(int mode)
 {
-    guiSystem("cls");
+    guiClear();
 
     printWideText(L"저장 확인\n\n");
     printWideText(getModeName(mode));
@@ -639,6 +840,7 @@ static bool confirmSave(int mode)
         case 'y':
         case 'Y':
             return true;
+
         case 'n':
         case 'N':
         case 27:
@@ -662,16 +864,24 @@ int pauseMenu(int mode)
     int selected = 0;
 
     while (1) {
-        guiSystem("cls");
+        guiClear();
         getConsoleSize(&width, &height);
 
         x = (width - 25) / 2 + 2;
         titleX = (width - 10) / 2;
         y = (height - 11) / 2;
 
-        if (x < 2) x = 2;
-        if (titleX < 0) titleX = 0;
-        if (y < 0) y = 0;
+        if (x < 2) {
+            x = 2;
+        }
+
+        if (titleX < 0) {
+            titleX = 0;
+        }
+
+        if (y < 0) {
+            y = 0;
+        }
 
         MoveCursor(titleX, y);
         printWideText(L"일시정지");
@@ -683,24 +893,31 @@ int pauseMenu(int mode)
 
         MoveCursor(x - 2, y + 2 + selected * 2);
         guiPrintf(">");
+
         fflush(stdout);
 
         while (1) {
             int key = readKey();
 
-            if (key == 27) return PAUSE_CONTINUE;
+            if (key == 27) {
+                return PAUSE_CONTINUE;
+            }
 
             if (key == 65 && selected > 0) {
                 MoveCursor(x - 2, y + 2 + selected * 2);
                 guiPrintf(" ");
+
                 selected--;
+
                 MoveCursor(x - 2, y + 2 + selected * 2);
                 guiPrintf(">");
             }
             else if (key == 66 && selected < 4) {
                 MoveCursor(x - 2, y + 2 + selected * 2);
                 guiPrintf(" ");
+
                 selected++;
+
                 MoveCursor(x - 2, y + 2 + selected * 2);
                 guiPrintf(">");
             }
@@ -714,14 +931,20 @@ int pauseMenu(int mode)
         switch (selected) {
         case 0:
             return PAUSE_CONTINUE;
+
         case 1:
-            if (confirmSave(mode)) return PAUSE_SAVE;
+            if (confirmSave(mode)) {
+                return PAUSE_SAVE;
+            }
             break;
+
         case 2:
-            showPauseSettings();
+            showSettingsMenu();
             break;
+
         case 3:
             return PAUSE_RESTART;
+
         case 4:
             return PAUSE_RETURN_TO_SINGLE_MENU;
         }
@@ -734,15 +957,21 @@ bool saveGame(int mode, uint64_t score, uint8_t board[SIZE][SIZE])
     const char* fileName = getSaveFileName(mode);
     bool success = true;
 
-    if (fileName == NULL || board == NULL) return false;
+    if (fileName == NULL || board == NULL) {
+        return false;
+    }
 
     for (int x = 0; x < SIZE; x++) {
         for (int y = 0; y < SIZE; y++) {
-            if (board[x][y] > 63) return false;
+            if (board[x][y] > 63) {
+                return false;
+            }
         }
     }
 
-    if (fopen_s(&file, fileName, "w") != 0 || file == NULL) return false;
+    if (fopen_s(&file, fileName, "w") != 0 || file == NULL) {
+        return false;
+    }
 
     if (fprintf(file, SAVE_HEADER "\n") < 0 ||
         fprintf(file, "%d,%d,%llu", SAVE_VERSION, mode, (unsigned long long)score) < 0) {
@@ -758,8 +987,13 @@ bool saveGame(int mode, uint64_t score, uint8_t board[SIZE][SIZE])
         }
     }
 
-    if (success && fprintf(file, "\n") < 0) success = false;
-    if (fclose(file) != 0) success = false;
+    if (success && fprintf(file, "\n") < 0) {
+        success = false;
+    }
+
+    if (fclose(file) != 0) {
+        success = false;
+    }
 
     return success;
 }
@@ -769,56 +1003,59 @@ bool loadGame(int mode, uint64_t* score, uint8_t board[SIZE][SIZE])
     FILE* file = NULL;
     const char* fileName = getSaveFileName(mode);
     char header[256], line[512];
+    unsigned long long values[19];
 
-    unsigned int version, loadedMode;
-    unsigned int tiles[SIZE][SIZE];
-    unsigned long long loadedScore;
-    int fields;
+    if (fileName == NULL || score == NULL || board == NULL) {
+        return false;
+    }
 
-    if (fileName == NULL || score == NULL || board == NULL) return false;
-    if (fopen_s(&file, fileName, "r") != 0 || file == NULL) return false;
+    if (fopen_s(&file, fileName, "r") != 0 || file == NULL) {
+        return false;
+    }
 
-    if (fgets(header, sizeof(header), file) == NULL) {
+    if (fgets(header, sizeof(header), file) == NULL ||
+        (strchr(header, '\n') == NULL && !feof(file))) {
         fclose(file);
         return false;
     }
 
     header[strcspn(header, "\r\n")] = '\0';
 
-    if (strcmp(header, SAVE_HEADER) != 0 || fgets(line, sizeof(line), file) == NULL) {
+    if (strcmp(header, SAVE_HEADER) != 0 ||
+        fgets(line, sizeof(line), file) == NULL ||
+        (strchr(line, '\n') == NULL && !feof(file))) {
         fclose(file);
         return false;
     }
 
-    fields = sscanf_s(
-        line,
-        "%u,%u,%llu,"
-        "%u,%u,%u,%u,"
-        "%u,%u,%u,%u,"
-        "%u,%u,%u,%u,"
-        "%u,%u,%u,%u",
-        &version, &loadedMode, &loadedScore,
-        &tiles[0][0], &tiles[0][1], &tiles[0][2], &tiles[0][3],
-        &tiles[1][0], &tiles[1][1], &tiles[1][2], &tiles[1][3],
-        &tiles[2][0], &tiles[2][1], &tiles[2][2], &tiles[2][3],
-        &tiles[3][0], &tiles[3][1], &tiles[3][2], &tiles[3][3]
-    );
+    if (fgetc(file) != EOF || ferror(file)) {
+        fclose(file);
+        return false;
+    }
 
-    fclose(file);
+    if (fclose(file) != 0) {
+        return false;
+    }
 
-    if (fields != 19 || version != SAVE_VERSION || loadedMode != (unsigned int)mode) return false;
+    if (!parseCsvUnsignedFields(line, values, 19) ||
+        values[0] != SAVE_VERSION ||
+        values[1] != (unsigned int)mode) {
+        return false;
+    }
 
     for (int x = 0; x < SIZE; x++) {
         for (int y = 0; y < SIZE; y++) {
-            if (tiles[x][y] > 63) return false;
+            if (values[3 + x * SIZE + y] > 63) {
+                return false;
+            }
         }
     }
 
-    *score = (uint64_t)loadedScore;
+    *score = (uint64_t)values[2];
 
     for (int x = 0; x < SIZE; x++) {
         for (int y = 0; y < SIZE; y++) {
-            board[x][y] = (uint8_t)tiles[x][y];
+            board[x][y] = (uint8_t)values[3 + x * SIZE + y];
         }
     }
 
