@@ -22,6 +22,7 @@
 #define RESULT_NORMAL 0
 #define RESULT_GOAL 1
 #define RESULT_DISCONNECT 2
+#define RESULT_SURRENDER 3
 
 typedef struct {
     int active;
@@ -31,6 +32,9 @@ typedef struct {
     uint8_t mode;
     uint8_t phase;
     uint8_t modeSelected;
+    uint8_t targetExponent;
+    uint8_t targetScore;
+    uint8_t matchPoints[2];
 
     Client* players[2];
 
@@ -101,6 +105,11 @@ static uint8_t getTargetExponent(uint8_t mode)
     }
 
     return 0;
+}
+
+static uint8_t getRandomTargetExponent(void)
+{
+    return (uint8_t)(5 + rand() % 4);
 }
 
 static void copyString(
@@ -227,34 +236,20 @@ static int generateRoomCode(char* code)
     }
 }
 
-static void setClientName(
-    Client* client,
+static int isRegisteredName(
+    const Client* client,
     const uint8_t* data,
     uint32_t length)
 {
-    uint32_t count = length;
-
-    if (count > MAX_PLAYER_NAME) {
-        count = MAX_PLAYER_NAME;
+    if (client == NULL ||
+        data == NULL ||
+        length == 0 ||
+        length > MAX_PLAYER_NAME) {
+        return 0;
     }
 
-    if (count > 0 && data != NULL) {
-        memcpy(
-            client->name,
-            data,
-            count
-        );
-    }
-
-    client->name[count] = '\0';
-
-    if (client->name[0] == '\0') {
-        copyString(
-            client->name,
-            sizeof(client->name),
-            "PLAYER"
-        );
-    }
+    return strlen(client->name) == length &&
+        memcmp(client->name, data, length) == 0;
 }
 
 static void sendRoomState(Room* room)
@@ -276,6 +271,7 @@ static void sendRoomState(Room* room)
     data[offset++] = room->mode;
     data[offset++] = room->phase;
     data[offset++] = room->modeSelected;
+    data[offset++] = room->targetScore;
 
     data[offset++] = room->restart[0];
     data[offset++] = room->restart[1];
@@ -331,6 +327,10 @@ static void sendGameState(Room* room)
     offset += 4;
 
     data[offset++] = room->mode;
+    data[offset++] = room->targetExponent;
+    data[offset++] = room->targetScore;
+    data[offset++] = room->matchPoints[0];
+    data[offset++] = room->matchPoints[1];
 
     for (i = 0; i < 2; i++) {
         GameState* game = &room->games[i];
@@ -522,6 +522,9 @@ static void startGame(Room* room)
 
     room->ready[0] = 0;
     room->ready[1] = 0;
+    room->matchPoints[0] = 0;
+    room->matchPoints[1] = 0;
+    room->targetExponent = 0;
 
     QueryPerformanceCounter(&seed);
 
@@ -538,6 +541,10 @@ static void startGame(Room* room)
         );
     }
 
+    if (room->mode == MODE_TARGET) {
+        room->targetExponent = getRandomTargetExponent();
+    }
+
     QueryPerformanceFrequency(&room->frequency);
     QueryPerformanceCounter(&room->gameStart);
 
@@ -550,7 +557,7 @@ static void sendGameResult(
     uint8_t winner,
     uint8_t reason)
 {
-    uint8_t data[23];
+    uint8_t data[27];
 
     uint32_t offset = 0;
 
@@ -567,6 +574,10 @@ static void sendGameResult(
     data[offset++] = room->mode;
     data[offset++] = winner;
     data[offset++] = reason;
+    data[offset++] = room->targetExponent;
+    data[offset++] = room->targetScore;
+    data[offset++] = room->matchPoints[0];
+    data[offset++] = room->matchPoints[1];
 
     for (i = 0; i < 2; i++) {
         data[offset++] = room->games[i].status;
@@ -616,6 +627,23 @@ static void finishIfBothOver(Room* room)
         room->games[1].status == GAME_ACTIVE) {
 
         sendGameState(room);
+
+        return;
+    }
+
+    if (room->mode == MODE_TARGET) {
+        if (room->matchPoints[0] > room->matchPoints[1]) {
+            winner = 0;
+        }
+        else if (room->matchPoints[1] > room->matchPoints[0]) {
+            winner = 1;
+        }
+
+        sendGameResult(
+            room,
+            winner,
+            RESULT_NORMAL
+        );
 
         return;
     }
@@ -678,6 +706,47 @@ static void handlePlayerGameOver(Room* room, int slot)
     finishIfBothOver(room);
 }
 
+static void handleSurrender(Room* room, Client* client)
+{
+    int slot;
+    int other;
+    uint32_t elapsed;
+
+    if (room == NULL || client == NULL ||
+        room->phase != ROOM_PLAYING) {
+        return;
+    }
+
+    slot = client->slot;
+
+    if (slot < 0 || slot > 1 ||
+        room->players[slot] != client ||
+        room->games[slot].status != GAME_ACTIVE) {
+        return;
+    }
+
+    other = 1 - slot;
+
+    if (room->players[other] == NULL ||
+        !room->players[other]->connected) {
+        return;
+    }
+
+    elapsed = getElapsedMs(room);
+
+    room->games[slot].status = GAME_LOST;
+    room->games[other].status = GAME_WON;
+
+    room->games[slot].elapsedMs = elapsed;
+    room->games[other].elapsedMs = elapsed;
+
+    sendGameResult(
+        room,
+        (uint8_t)other,
+        RESULT_SURRENDER
+    );
+}
+
 static void handleMove(
     Room* room,
     Client* client,
@@ -687,6 +756,9 @@ static void handleMove(
     int slot = client->slot;
 
     uint8_t target;
+    uint8_t previousMaximum;
+    uint8_t newMaximum;
+    int i;
 
     if (room->phase != ROOM_PLAYING ||
         slot < 0 ||
@@ -702,9 +774,48 @@ static void handleMove(
         return;
     }
 
+    previousMaximum = GameGetMaxExponent(&room->games[slot]);
+
     if (!GameMove(
         &room->games[slot],
         data[0])) {
+
+        return;
+    }
+
+    newMaximum = GameGetMaxExponent(&room->games[slot]);
+
+    if (room->mode == MODE_TARGET &&
+        previousMaximum < room->targetExponent &&
+        newMaximum >= room->targetExponent) {
+
+        room->matchPoints[slot]++;
+
+        if (room->matchPoints[slot] >= room->targetScore) {
+            room->games[slot].status = GAME_WON;
+            room->games[1 - slot].status = GAME_LOST;
+
+            sendGameResult(
+                room,
+                (uint8_t)slot,
+                RESULT_GOAL
+            );
+
+            return;
+        }
+
+        for (i = 0; i < 2; i++) {
+            GameInit(
+                &room->games[i],
+                getBoardSize(room->mode)
+            );
+        }
+
+        room->targetExponent = getRandomTargetExponent();
+
+        QueryPerformanceCounter(&room->gameStart);
+
+        sendGameState(room);
 
         return;
     }
@@ -760,20 +871,18 @@ static void handleCreateRoom(
         return;
     }
 
-    if (length > MAX_PLAYER_NAME) {
+    if (!isRegisteredName(
+        client,
+        data,
+        length)) {
+
         sendError(
             client,
-            "플레이어 이름이 너무 깁니다."
+            "등록된 닉네임 정보가 올바르지 않습니다."
         );
 
         return;
     }
-
-    setClientName(
-        client,
-        data,
-        length
-    );
 
     index = findRoomSlot();
 
@@ -796,6 +905,7 @@ static void handleCreateRoom(
 
     room->phase = ROOM_WAITING;
     room->mode = MODE_SURVIVAL;
+    room->targetScore = 3;
 
     QueryPerformanceFrequency(
         &room->frequency
@@ -937,21 +1047,19 @@ static void handleJoinRoom(
     nameLength = data[5];
 
     if (nameLength > MAX_PLAYER_NAME ||
-        length != (uint32_t)(6 + nameLength)) {
+        length != (uint32_t)(6 + nameLength) ||
+        !isRegisteredName(
+            client,
+            data + 6,
+            nameLength)) {
 
         rejectJoin(
             client,
-            "잘못된 플레이어 정보입니다."
+            "등록된 닉네임 정보와 일치하지 않습니다."
         );
 
         return;
     }
-
-    setClientName(
-        client,
-        data + 6,
-        nameLength
-    );
 
     client->joinFailures = 0;
 
@@ -1191,7 +1299,7 @@ void RoomHandleMessage(
         if (client->roomIndex >= 0 &&
             client->slot == 0 &&
             length == 1 &&
-            data[0] <= MODE_INFINITE) {
+            data[0] <= MODE_TARGET) {
 
             room = &rooms[client->roomIndex];
 
@@ -1201,6 +1309,25 @@ void RoomHandleMessage(
                 room->mode = data[0];
                 room->modeSelected = 1;
 
+                sendRoomState(room);
+            }
+        }
+        break;
+
+    case MSG_SET_TARGET_SCORE:
+        if (client->roomIndex >= 0 &&
+            client->slot == 0 &&
+            length == 1 &&
+            data[0] >= 1 &&
+            data[0] <= 99) {
+
+            room = &rooms[client->roomIndex];
+
+            if (room->active &&
+                room->phase == ROOM_WAITING &&
+                room->mode == MODE_TARGET) {
+
+                room->targetScore = data[0];
                 sendRoomState(room);
             }
         }
@@ -1260,6 +1387,19 @@ void RoomHandleMessage(
                     client,
                     data,
                     length
+                );
+            }
+        }
+        break;
+
+    case MSG_SURRENDER:
+        if (client->roomIndex >= 0 && length == 0) {
+            room = &rooms[client->roomIndex];
+
+            if (room->active) {
+                handleSurrender(
+                    room,
+                    client
                 );
             }
         }

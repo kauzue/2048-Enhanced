@@ -1,14 +1,14 @@
-﻿#pragma once
+﻿
+#pragma once
 
 #include <stdint.h>
+#include <stddef.h>
 #include <winsock2.h>
 
-//#define SERVER_IP "127.0.0.1"
-//#define SERVER_PORT 27015
 #define MAX_PACKET_SIZE 4096
 
-char SERVER_IP[256];
-int SERVER_PORT;
+extern char SERVER_IP[256];
+extern int SERVER_PORT;
 
 enum {
     MSG_CREATE_ROOM = 1,
@@ -34,14 +34,19 @@ enum {
     MSG_ERROR,
     MSG_ROOM_STATE,
     MSG_GAME_START,
-    MSG_SET_NAME
+    MSG_SET_NAME,
+    MSG_SET_TARGET_SCORE,
+    MSG_NAME_ACCEPTED,
+    MSG_NAME_REJECTED,
+    MSG_SURRENDER
 };
 
 enum {
     MODE_SURVIVAL = 0,
     MODE_2048,
     MODE_4096,
-    MODE_INFINITE
+    MODE_INFINITE,
+    MODE_TARGET
 };
 
 enum {
