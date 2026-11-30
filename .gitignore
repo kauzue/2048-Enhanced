@@ -1,10 +1,10 @@
-```gitignore
 # Visual Studio
 .vs/
 *.suo
 *.user
 *.userosscache
 *.sln.docstates
+*.vcxproj.user
 
 # Visual Studio Build Folders
 **/Debug/
@@ -41,10 +41,8 @@
 *.bsc
 *.sbr
 
-# Executables and Libraries
+# Executables
 *.exe
-*.dll
-*.lib
 
 # Logs and Temporary Files
 *.log
@@ -54,6 +52,13 @@
 *.bak
 *.old
 *.orig
+
+# Game Runtime Data
+settings.csv
+records.csv
+save_2048.csv
+save_4096.csv
+save_infinite.csv
 
 # Windows
 Thumbs.db
