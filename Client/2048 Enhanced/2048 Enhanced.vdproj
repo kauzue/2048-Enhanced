@@ -16,19 +16,19 @@
         "Entry"
         {
         "MsmKey" = "8:_8ABFA0C97DF538C8DD6BB7AE51481E19"
-        "OwnerKey" = "8:_AB485FAA66164AD7AC8C585E55606F2C"
+        "OwnerKey" = "8:_96F79B2071F24CE3ABFD1E9A39A484B9"
+        "MsmSig" = "8:_UNDEFINED"
+        }
+        "Entry"
+        {
+        "MsmKey" = "8:_96F79B2071F24CE3ABFD1E9A39A484B9"
+        "OwnerKey" = "8:_UNDEFINED"
         "MsmSig" = "8:_UNDEFINED"
         }
         "Entry"
         {
         "MsmKey" = "8:_9A6BCB0B12254DCC5E77D9F3638BE9BC"
-        "OwnerKey" = "8:_AB485FAA66164AD7AC8C585E55606F2C"
-        "MsmSig" = "8:_UNDEFINED"
-        }
-        "Entry"
-        {
-        "MsmKey" = "8:_AB485FAA66164AD7AC8C585E55606F2C"
-        "OwnerKey" = "8:_UNDEFINED"
+        "OwnerKey" = "8:_96F79B2071F24CE3ABFD1E9A39A484B9"
         "MsmSig" = "8:_UNDEFINED"
         }
     }
@@ -215,7 +215,7 @@
         "Name" = "8:Microsoft Visual Studio"
         "ProductName" = "8:2048 Enhanced"
         "ProductCode" = "8:{A819448F-DED8-4ABA-AFEB-365B9CF4E737}"
-        "PackageCode" = "8:{45BA8BDD-47DA-40C4-8B5D-50A8392B0015}"
+        "PackageCode" = "8:{B5D2DDD1-325B-4544-8EF8-0CB57194AC41}"
         "UpgradeCode" = "8:{A79C152D-824A-4F92-92A1-351A8007522C}"
         "AspNetVersion" = "8:2.0.50727.0"
         "RestartWWWService" = "11:FALSE"
@@ -335,7 +335,7 @@
         }
         "Shortcut"
         {
-            "{970C0BB2-C7D0-45D7-ABFA-7EC378858BC0}:_CBE9A10964FC44C5BC73B5B701A2A94B"
+            "{970C0BB2-C7D0-45D7-ABFA-7EC378858BC0}:_B1B7BA41007C4699AC874AF9E7C752EE"
             {
             "Name" = "8:2048 Enhanced"
             "Arguments" = "8:"
@@ -343,13 +343,13 @@
             "ShowCmd" = "3:1"
             "IconIndex" = "3:0"
             "Transitive" = "11:FALSE"
-            "Target" = "8:_AB485FAA66164AD7AC8C585E55606F2C"
-            "Folder" = "8:_2AF2AB23BE2440C3A0B1E7D4B3ED5A47"
+            "Target" = "8:_96F79B2071F24CE3ABFD1E9A39A484B9"
+            "Folder" = "8:_4AD310A5D6EE484C9BDE565F9E5DDE7B"
             "WorkingFolder" = "8:_0F11BB2B493B4799904A3D41C3FF339F"
             "Icon" = "8:"
             "Feature" = "8:"
             }
-            "{970C0BB2-C7D0-45D7-ABFA-7EC378858BC0}:_F9D2E9BBA61947D69AA6B3B8CCF65CAE"
+            "{970C0BB2-C7D0-45D7-ABFA-7EC378858BC0}:_E050C66B884548BDAA8A9ADE46B66D48"
             {
             "Name" = "8:2048 Enhanced"
             "Arguments" = "8:"
@@ -357,8 +357,8 @@
             "ShowCmd" = "3:1"
             "IconIndex" = "3:0"
             "Transitive" = "11:FALSE"
-            "Target" = "8:_AB485FAA66164AD7AC8C585E55606F2C"
-            "Folder" = "8:_4AD310A5D6EE484C9BDE565F9E5DDE7B"
+            "Target" = "8:_96F79B2071F24CE3ABFD1E9A39A484B9"
+            "Folder" = "8:_2AF2AB23BE2440C3A0B1E7D4B3ED5A47"
             "WorkingFolder" = "8:_0F11BB2B493B4799904A3D41C3FF339F"
             "Icon" = "8:"
             "Feature" = "8:"
@@ -762,7 +762,7 @@
         }
         "ProjectOutput"
         {
-            "{5259A561-127C-4D43-A0A1-72F10C7B3BF8}:_AB485FAA66164AD7AC8C585E55606F2C"
+            "{5259A561-127C-4D43-A0A1-72F10C7B3BF8}:_96F79B2071F24CE3ABFD1E9A39A484B9"
             {
             "SourcePath" = "8:..\\x64\\Debug\\Client.exe"
             "TargetName" = "8:"

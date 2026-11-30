@@ -239,21 +239,7 @@ static void printSingleMenu(void)
 
 void init(void)
 {
-    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
-    DWORD mode = 0;
-
-    SetConsoleOutputCP(CP_UTF8);
-    SetConsoleCP(CP_UTF8);
-
-    if (GetConsoleMode(output, &mode)) {
-        SetConsoleMode(
-            output,
-            mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING
-        );
-    }
-
     loadSystemData();
-
     signal(SIGINT, signal_callback_handler);
 }
 
